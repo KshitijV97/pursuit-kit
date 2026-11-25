@@ -83,7 +83,7 @@ flowchart TB
 
 ## 4. One generation step with save and resume
 
-Shows how a long run stays inside the Workers CPU limit and survives a reload. Each request runs exactly one step, through an idempotent advance endpoint keyed by an unguessable run token in `application.json`. A step lease written before the AI call or compile stops a reload or a second tab from paying for the same step twice. Without JavaScript, a 0-second `<noscript>` meta refresh plus a Continue link drive the same endpoint. Serves R22 and R25, and AE12. See KTD8 and [ADR 0007](adr/0007-typescript-hono-workers-and-render-doc-service.md). Built by U8.
+Shows how a long run stays inside the Workers CPU limit and survives a reload. Each request runs exactly one step, through an idempotent advance endpoint keyed by an unguessable run token in `application.json`. A step lease written before the AI call or compile stops a reload or a second tab from paying for the same step twice. Without JavaScript, a 0-second `<noscript>` meta refresh plus a Continue link drive the same endpoint. Serves R22 and R25, and AE12. See KTD8 and [ADR 0007](adr/0007-typescript-hono-workers-and-render-doc-service.md). Built by U6 and U8.
 
 ```mermaid
 sequenceDiagram
@@ -92,9 +92,9 @@ sequenceDiagram
   participant C as Core: advance run
   participant S as Drive: application.json
   participant X as AI provider or doc service
-  B->>W: POST start generation with CSRF token
+  B->>W: POST create application with CSRF token
   W->>C: Start the run
-  C->>S: Save run token, next step = generate
+  C->>S: Save run token, next step = match
   W-->>B: Progress page (noscript refresh and Continue link, or script polls)
   loop Until the next step is done or blocked
     B->>W: GET advance with the run token

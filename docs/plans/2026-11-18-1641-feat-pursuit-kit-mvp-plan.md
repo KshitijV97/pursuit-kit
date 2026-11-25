@@ -276,7 +276,7 @@ Product Contract preservation (first pass): restructured, no scope change — Ou
 - KTD1. **Hono on the Cloudflare Workers free plan for the app. A separate Docker "doc service" on Render's free tier for Tectonic and PDF/DOCX text extraction.**
   - The app holds the UI, API routes, sign-in, and calls to Drive and the AI provider.
   - CPU-heavy work moves to the doc service, because Workers' free plan allows 10 ms of CPU per request. Time spent waiting on network calls doesn't count against that limit.
-  - The app wakes the doc service when a posting is pasted and when the strategy, documents and edit pages load, because Render's free tier sleeps after 15 idle minutes.
+  - The app wakes the doc service when a posting is pasted, when the profile import page loads, and when the strategy, documents and edit pages load, because Render's free tier sleeps after 15 idle minutes.
   - Both hosts are free, need no card and allow commercial use.
   - See `docs/adr/0007-typescript-hono-workers-and-render-doc-service.md`, which supersedes ADR 0001.
   - Serves R13, R15, R26 and the 10-minute success criterion. (session-settled: user-directed. Chosen over Next.js on Vercel (Hobby forbids commercial use, and baseline JavaScript breaks R25), Go (the owner maintains TypeScript more comfortably), Cloud Run (needs a card), and Render alone (whole-UI cold starts).)
@@ -291,7 +291,7 @@ Product Contract preservation (first pass): restructured, no scope change — Ou
 - KTD3. **Only the `drive.file` scope. A visible `Pursuit Kit` folder with `_data/*.json` files and one subfolder per application, reached through Drive's REST API with `fetch`.**
   - Writes replace whole files, after a `modifiedTime` check.
   - The `googleapis` package is not used, because it doesn't run on Workers.
-  - Uploads: every upload form posts its multipart body to a Worker route, which streams it unparsed to the doc service. The doc service parses the stream, writes each file to Drive through a resumable session using the owner's access token, and returns the file IDs. For a LinkedIn zip, only the known CSVs are written. JavaScript and no-JavaScript use the same path, so there is no browser-to-Drive upload and no in-browser unzip. The Worker never buffers the body, which keeps it inside the 10 ms CPU limit. Request bodies are limited to 100 MB.
+  - Uploads: every upload form carries its CSRF token in the form's action URL, rendered by the session-protected import page and verified by the Worker against the session before anything is streamed, so the CSRF check needs nothing from inside the multipart body. The multipart body itself posts to a Worker route, which streams it unparsed to the doc service. The doc service parses the stream, writes each file to Drive through a resumable session using the owner's access token, and returns the file IDs. For a LinkedIn zip, only the known CSVs are written. JavaScript and no-JavaScript use the same path, so there is no browser-to-Drive upload and no in-browser unzip. The Worker never buffers the body, which keeps it inside the 10 ms CPU limit. Request bodies are limited to 100 MB.
   - See `docs/adr/0003-drive-file-scope-and-visible-data-layout.md`.
   - Governs R2, R3.
 - KTD4. **AI calls go through one provider interface. Only an Anthropic adapter is built.**
@@ -315,7 +315,7 @@ Product Contract preservation (first pass): restructured, no scope change — Ou
   - LaTeX, HTML and the Doc are pure renders of it.
   - Governs R17.
 - KTD8. **Each long step is its own request, run through one idempotent "advance" endpoint.**
-  - Starting generation creates a run with an unguessable run token in `application.json`.
+  - Creating an application starts a run with an unguessable run token in `application.json`.
   - Calling the advance endpoint with that token runs the next pending step (match, questions, strategy, generate, humanize, one fit attempt, save), saves its output, and returns the progress view.
   - With JavaScript, a small script calls the endpoint and updates the page. Without JavaScript, a `<noscript>` meta refresh with a 0-second delay calls the same endpoint (R25, AE12).
     - A 0-second refresh passes axe's `meta-refresh` rule and WCAG 2.2.1.
@@ -360,7 +360,7 @@ Product Contract preservation (first pass): restructured, no scope change — Ou
   - (session-settled: user-approved. Chosen over OpenTofu with Cloudflare and Render providers: research showed the Render provider can't create or update free services, and R2 state storage needs a card.)
 - KTD14. **Accessibility and page-weight budgets are enforced by the regression pack after merge, which blocks releases.**
   - axe runs with the WCAG 2.0, 2.1 and 2.2 A and AA tags on every page.
-  - Keyboard-only and no-JavaScript tests visit every page: the core flow, profile import and review, the interview, and the edit page.
+  - Keyboard-only and no-JavaScript tests visit every page: the core flow, profile import and review, the interview, the evidence and claim-rules pages, fixed details, the edit page, the denied page and `/version` (ADR 0011's page list is updated in the same change).
   - A template test checks form labels, `alt` text and one `<h1>` per page.
   - A budget script fails a build where a page exceeds 30 KB of script or 20 KB of styles, gzipped.
   - Pages use system fonts and no frameworks.
@@ -388,7 +388,7 @@ flowchart TB
   G --> D[(Owner's Drive: Pursuit Kit folder)]
 ```
 
-One generation step, with and without JavaScript:
+One advance step, with and without JavaScript:
 
 ```mermaid
 sequenceDiagram
@@ -396,9 +396,9 @@ sequenceDiagram
   participant W as Worker route
   participant C as Core: advance run
   participant S as Drive: application.json
-  B->>W: POST start generation (CSRF token)
+  B->>W: POST create application (CSRF token)
   W->>C: start run
-  C->>S: save run token, next step = generate
+  C->>S: save run token, next step = match
   W-->>B: progress page (noscript 0-second refresh and Continue link, or script polls)
   loop until the next step is done or blocked
     B->>W: GET advance with run token
@@ -529,7 +529,7 @@ docs/
 | Risk | Mitigation |
 |---|---|
 | A Worker request exceeds the 10 ms CPU limit (large JSON checks, JSX for long pages) | Parsing, uploads and compiling run on the doc service (KTD1, KTD3). One step per request (KTD8). `wrangler dev` doesn't enforce the limit. U10's verification reads the CPU time from Workers Logs on the deployed Worker, using a realistic profile and 20 or more applications. Stop condition if a step still doesn't fit. |
-| The doc service is asleep when needed, adding up to a minute | Wake on paste and on strategy, documents and edit page loads. The doc-service client waits through a slow wake (KTD1, U6, U7). |
+| The doc service is asleep when needed, adding up to a minute | Wake on paste, on the import page, and on strategy, documents and edit page loads. The doc-service client waits through a slow wake (KTD1, U4, U6, U7). |
 | Render free tier allows 5 GB of outbound transfer a month and advises against production use | MVP traffic is a few MB per application. Paying for Render is deferred to stage 3, as the owner decided. |
 | The session cookie grows past browser limits | The cookie carries only tokens and expiry. U1 tests the encrypted size against a 4 KB budget, using maximum-length Google tokens (2,048-byte access, 512-byte refresh). |
 | A release PR never gets CI, so its required check blocks forever | release-please uses a GitHub App token (KTD12). The owner creates the App (Operational Notes). |
@@ -554,7 +554,7 @@ docs/
 | U7 | LaTeX templates, doc-service compile, page fit | `services/doc/src/compile.ts`, `src/core/render/` | U0, U3 |
 | U8 | Advance runner, generate and save documents | `src/core/generate/` | U2, U3, U6, U7 |
 | U9 | Editing and regenerate | `src/core/generate/edit.ts` | U8 |
-| U10 | Application tracker and full-flow checks | `src/core/applications/`, `tests/e2e/` | U2, U6, U8 |
+| U10 | Application tracker and full-flow checks | `src/core/applications/`, `tests/e2e/` | U2, U5, U6, U8, U9 |
 
 ### PR 1: Repository foundation
 
@@ -741,6 +741,8 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
    - a sentence typed as a hook or connective text that states something about the owner: a first-person subject with an action verb, a number, or a skill or employer term from the profile. It is treated as an evidence claim, so it needs evidence IDs. This stops a model, or text injected through a posting or README, from slipping an owner claim past the check by labelling it a hook;
    - a do-not-claim term anywhere in the text;
    - a cover-letter claim citing evidence the resume doesn't use.
+
+   The validator enforces linkage: IDs, verbs, numbers and do-not-claim terms. Prose fidelity — whether wording overstates its cited evidence — is the owner's glance-check on the documents and edit pages, which render each bullet with its cited evidence beside it (U8, U9).
 4. The humanize scan flags banned phrases from a seed list for one rewrite pass.
 5. The validator and humanize tests join the sanity pack.
 
@@ -786,10 +788,10 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 - Test: `services/doc/test/upload.test.ts`, `services/doc/test/extract.test.ts`, `src/core/profile/import.test.ts`, `src/core/profile/linkedin.test.ts`, `src/core/profile/links.test.ts`, `src/web/profile/upload.test.ts`
 
 **Approach:**
-1. Uploads follow KTD3: one plain form, streamed through the Worker to the doc service, which writes the files to Drive. It's the same with or without JavaScript.
+1. Uploads follow KTD3: one plain form, streamed through the Worker to the doc service, which writes the files to Drive. The form's action URL carries the CSRF token, rendered by the session-protected page and verified before any body is streamed, so the no-JavaScript post needs no buffering. It's the same with or without JavaScript.
 2. For a LinkedIn zip, the doc service writes only the known CSVs to `_data/sources/`.
 3. The doc service streams the body to Drive rather than holding whole files, so a 100 MB upload stays within its 512 MB of memory.
-4. Text extraction runs on the doc service (KTD1). The Worker only sends file IDs and receives text.
+4. Text extraction runs on the doc service (KTD1). The Worker only sends file IDs and receives text. The import page sends the wake call on load, and the form says extraction can take up to a minute while the doc service wakes, so the plain form post is never silent.
 5. Candidates are saved to `evidence.json` only after the owner confirms them (R5). Duplicates appear as separate candidates the owner can delete.
 6. Fixed details (R9) are contact details, profile links, education, and a work-authorization or relocation line. Settings are the experience level that sets the page target (R15) and the skip-approval setting (R14). All of them are edited on the details page and read by generation.
 
@@ -801,13 +803,14 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 - A non-zip file uploaded as a LinkedIn export is rejected with a clear message.
 - A GitHub repo link yields its description, languages and README text. An unreachable link reports failure without blocking other sources.
 - A 12 MB performance-review PDF uploads without the Worker parsing or buffering it, and arrives in `_data/sources/`.
+- An upload POST with a missing or wrong action-URL CSRF token returns 403 before any body is streamed.
 - A LinkedIn zip upload writes only the known CSVs to Drive.
 - With JavaScript disabled, the same upload form completes an import.
 - Saved fixed details (email, phone, LinkedIn URL, education entry, work-authorization line) appear in the generation input.
 - Candidates are not written to `evidence.json` until confirmed.
 - The doc service returns 401 when the shared secret is missing.
 
-**Verification:** Importing the fixture resume and LinkedIn export, then confirming, writes the expected evidence items to the fake Drive.
+**Verification:** Importing the fixture resume and LinkedIn export, then confirming, writes the expected evidence items to the fake Drive. The manual import run against real services records wall-clock time from starting an import to a confirmed profile; a run over the ~15-minute first-time-setup target (F1) is raised, not passed over.
 
 ### U5. Claim rules and guided interview
 
@@ -851,9 +854,10 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 
 **Files:**
 - `src/core/jobs/intake.ts`, `src/core/jobs/match.ts`, `src/core/jobs/questions.ts`, `src/core/jobs/strategy.ts`
+- `src/core/generate/run.ts` (run token, step table, idempotent advance, blocked states; U8 extends its step table)
 - `src/adapters/docservice/wake.ts`
 - `src/web/applications/` (new, match, questions and strategy pages)
-- Test: `src/core/jobs/intake.test.ts`, `src/core/jobs/match.test.ts`, `src/core/jobs/questions.test.ts`, `src/core/jobs/strategy.test.ts`
+- Test: `src/core/jobs/intake.test.ts`, `src/core/jobs/match.test.ts`, `src/core/jobs/questions.test.ts`, `src/core/jobs/strategy.test.ts`, `src/core/generate/run.test.ts`
 
 **Approach:**
 1. Creating an application writes a draft entry and folder (U2). It sends the doc-service wake call with the Worker's `waitUntil`, so the response isn't delayed. The strategy, documents and edit pages send the same call when they load.
@@ -873,6 +877,10 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 - Zero gaps produce zero questions and move to strategy.
 - Covers AE6. With skip-approval on and no gaps, the flow goes to generation with no owner prompt.
 - Creating an application sends one wake call after the response.
+- Calling advance twice with the same run token after a step finished runs no second AI call.
+- A second advance call while the step's lease is unexpired returns the progress view and makes no AI call.
+- After a lease expires without the step finishing, the next advance call reruns the step.
+- Calling advance with a wrong or missing run token changes nothing and returns 404.
 - An emphasise item the owner edits on the strategy page is the version passed to generation.
 - Company notes entered on the questions page appear in the generation input.
 
@@ -896,7 +904,7 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 **Approach:**
 1. Templates are single-column and ATS-friendly: real text, no tables for layout, standard section headings.
 2. `latex.ts` escapes `\ & % $ # _ { } ~ ^` in every inserted value and handles accented names through the font setup.
-3. Each fit attempt is its own advance step (KTD8): compile, then if over target, trim the lowest-priority bullet and re-run the validator. A trim that would remove the last resume use of evidence the cover letter cites skips to the next-lowest bullet. The target is one page when the profile has no full-time experience, otherwise two. Bullet priority comes from the content model: generation ranks every bullet, putting the strategy's downplay items lowest. The writing model shortens or drops that one bullet and keeps its evidence IDs.
+3. Each fit attempt is its own advance step (KTD8): compile, then if over target, trim the lowest-priority bullet and re-run the validator. A trim that would remove the last resume use of evidence the cover letter cites skips to the next-lowest bullet. The target is one page when the profile has no full-time experience, otherwise two. The cover letter's target is one page regardless of experience level; a cover-letter fit attempt trims the lowest-ranked sentence, with the content model ranking cover-letter sentences the way it ranks resume bullets. Bullet priority comes from the content model: generation ranks every bullet, putting the strategy's downplay items lowest. The writing model shortens or drops that one bullet and keeps its evidence IDs.
 4. Changing a template means rebuilding the image, which the release workflow does.
 5. The LaTeX escaping tests join the sanity pack.
 
@@ -925,20 +933,19 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 **Dependencies:** U2, U3, U6, U7
 
 **Files:**
-- `src/core/generate/run.ts` (run token, step table, idempotent advance, blocked states)
 - `src/core/generate/content.ts`, `src/core/render/html.ts`
 - `src/adapters/drive/docs.ts` (create or update the Google Doc from HTML; record `modifiedTime`)
 - `src/web/applications/progress.tsx` (progress view with noscript refresh, Continue link and live region), `src/web/applications/documents.tsx`, `src/web/assets/progress.ts` (enhancement script)
-- Test: `src/core/generate/run.test.ts`, `src/core/generate/content.test.ts`, `src/core/render/html.test.ts`, `src/adapters/drive/docs.test.ts`
+- Test: `src/core/generate/content.test.ts`, `src/core/render/html.test.ts`, `src/adapters/drive/docs.test.ts`
 
 **Approach:**
 1. Generation input: the approved strategy, the match, evidence without do-not-claim items, fixed details and the page target.
-2. Step order: generate and check, humanize and re-check, fit attempts for each document, save. Each step saves to `application.json` before it returns. A fit attempt that lands within target uploads its `.tex` and PDF to a `_pending/` subfolder of the application folder, because the doc service keeps nothing between requests.
+2. The advance runner and its step table come from U6 (`src/core/generate/run.ts`); U8 adds the generate, humanize, fit and save steps to it. Step order: generate and check, humanize and re-check, fit attempts for each document, save. Each step saves to `application.json` before it returns. A fit attempt that lands within target uploads its `.tex` and PDF to a `_pending/` subfolder of the application folder, because the doc service keeps nothing between requests.
 3. Progress view states: current step and how many remain; waking the document service (up to a minute); step failed, with a retry button; blocked, with a link to the edit page. With JavaScript, step changes are announced through a polite live region. Without JavaScript, each page load shows the current state as text.
 4. If the validator finds violations, generation reruns once with the violations listed. If they persist, the draft is saved as `blocked` with the offending text, linked to the edit page (U9), and no document files are saved.
 5. Humanize rewrites only the flagged sentences, then the validator runs again.
 6. Save runs only when the final content passes the validator and both documents are within target. It moves the pending `.tex` and PDF into the application folder and creates or updates the Doc, named `Firstname_Lastname_Resume` and `Firstname_Lastname_Cover_Letter`.
-7. The documents page shows the sum of the application's cost records (R22).
+7. The documents page shows the sum of the application's cost records (R22), and renders each bullet and paragraph with the text of its cited evidence beside it, so the owner can check fidelity at a glance (the evidence IDs ride in `application.json` per KTD7).
 
 **Test scenarios:**
 - A clean generation saves six artifacts (two `.tex`, two PDFs, two Docs) with the expected names.
@@ -946,18 +953,15 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 - Two violating generations in a row save no files and leave the draft `blocked`, openable on the edit page.
 - A humanize-flagged sentence is rewritten, and the rest of the text is unchanged.
 - A humanize rewrite that adds "led" on a shared item fails the re-check, and no files are saved.
-- Calling advance twice with the same run token after a step finished runs no second AI call.
-- A second advance call while the step's lease is unexpired returns the progress view and makes no AI call.
-- After a lease expires without the step finishing, the next advance call reruns the step.
 - With JavaScript on, the progress page carries no active meta refresh. With JavaScript off, it carries a 0-second refresh only while a step is pending, plus a visible Continue link.
 - A failed step shows a retry button. A cold doc service shows the waking message.
-- Calling advance with a wrong or missing run token changes nothing and returns 404.
 - Reloading the progress page after the generate step resumes at humanize.
 - Covers AE11. After generation and one regeneration, the documents page shows the combined cost of every step for that application.
 - Covers AE12. With JavaScript off, the progress page's meta refresh drives every step until the documents are listed.
 - The uploaded Doc has the Google Docs MIME type.
 - The HTML render of a content fixture contains only the allowed tags.
 - Owner name `Mary-Jane O'Neil` produces a valid file name.
+- The documents page renders each bullet with its cited evidence text beside it.
 
 **Verification:** With fakes, the full pipeline saves every file both with and without JavaScript. One manual run against real services produces a submit-ready PDF.
 
@@ -975,7 +979,7 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 - Test: `src/core/generate/edit.test.ts`
 
 **Approach:**
-1. In-app edits change the content model directly, and the validator runs on the edited text. A do-not-claim term blocks saving until it is removed (R7, AE5). Other violations are shown, and the owner may keep their own wording. A `blocked` application opens here with its violations or overflow highlighted.
+1. In-app edits change the content model directly, and the validator runs on the edited text. The edit page renders each bullet with its cited evidence beside it, so fidelity is a glance-check here too. A do-not-claim term blocks saving until it is removed (R7, AE5). Other violations are shown, and the owner may keep their own wording. A `blocked` application opens here with its violations or overflow highlighted.
 2. Regenerate with instructions sends the current content model, the instruction and the strategy to the writing model, as an advance run.
 3. Before either re-render, compare each Doc's `modifiedTime` with the stored value. If it's newer, the owner must confirm the overwrite (R18). Each edit is a normal form submission.
 4. Re-rendering runs the same steps as U8 and updates files in place.
@@ -1000,12 +1004,13 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 
 **Requirements:** R19, R20, R24, R25; F3; AE12.
 
-**Dependencies:** U2, U6, U8
+**Dependencies:** U2, U5, U6, U8, U9
 
 **Files:**
 - `src/core/applications/tracker.ts`
 - `src/web/home.tsx` (replaces the U0 hello page), `src/web/assets/tracker.ts` (inline-save enhancement)
 - `tests/e2e/core-loop.spec.ts`, `tests/e2e/keyboard.spec.ts`, `tests/e2e/no-js.spec.ts`
+- `tests/e2e/smoke.spec.ts` (redefined from the U0 hello-page spec: after signing in, the tracker home renders with one `<h1>`, the skip link leads Tab order, and axe reports no violations)
 - Test: `src/core/applications/tracker.test.ts`
 
 **Approach:**
@@ -1013,7 +1018,7 @@ Waits on: PR 1. It must merge first, because this group's commits are checked by
 2. Status, deadline and next step are edited with a normal form per row. With JavaScript, they save inline. Any status can be set (see the lifecycle diagram).
 3. The list is sorted by deadline (soonest first, undated last), then by last update.
 4. With zero applications, the page shows links to set up the profile and start a new application.
-5. The e2e specs run in the regression pack against `wrangler dev` with `FAKE_EXTERNALS` (KTD10). axe runs on every page visited. The keyboard and no-JavaScript specs also cover profile import and review, the interview, fixed details and the edit page, so R24 and R25 are checked on every page.
+5. The e2e specs run in the regression pack against `wrangler dev` with `FAKE_EXTERNALS` (KTD10). axe runs on every page visited. The keyboard and no-JavaScript specs also cover profile import and review, the interview, the evidence and claim-rules pages, fixed details, the edit page, the denied page and `/version`, so R24 and R25 are checked on every page.
 
 **Test scenarios:**
 - A new application appears as draft with `resumeStep` `match`.
@@ -1100,3 +1105,4 @@ These steps need the owner's accounts. `ce-work` can't do them. U0 writes each o
    - Require the `ci` check, plus the `regression-gate` check that U0's workflows add.
 7. **Anthropic.** Create an API key and set a monthly spend limit in the Anthropic console before the first real run.
 8. **Allowlist.** Set `ALLOWED_EMAILS` to the owner's address.
+9. **Deployed-Worker CPU check.** After the first release deploys the Worker and the owner has a realistic profile with 20 or more applications, read per-request CPU times from Workers Logs; every request must sit under the 10 ms limit (U10's verification). A request over the limit raises the stop condition: that step's work moves to the doc service before any release that adds load.
