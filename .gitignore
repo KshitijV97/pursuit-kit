@@ -4,3 +4,5 @@
 !.env.example
 .pursuit-kit/
 __pycache__/
+.venv/
+test-results/

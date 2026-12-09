@@ -49,6 +49,6 @@ See the [resume generation diagrams](docs/architecture.md) for how the app combi
 
 Your notes, saved drafts, reference resumes, and key live in the Git-ignored `.pursuit-kit/` folder. Back up that folder privately if you want to move to another computer. Drafting sends the job description and eligible career notes to OpenCode Go. The app keeps the separate contact fields local and sends only style statistics from an optional reference resume. The review step matters because citation and number checks cannot prove that every paraphrase is accurate.
 
-The evidence workflow was inspired by [Claude Resume Kit](https://github.com/ARPeeketi/claude-resume-kit). To run the project's local tests: `python3 -m unittest discover -s tests`.
+The evidence workflow was inspired by [Claude Resume Kit](https://github.com/ARPeeketi/claude-resume-kit). See the [MVP verification guide](docs/testing.md) for acceptance criteria, local tests, and GitHub status reporting.
 
 [Apache 2.0 license](LICENSE)

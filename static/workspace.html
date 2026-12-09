@@ -4,13 +4,18 @@
       <form id="job-form">
         <div class="fields">
           <label>Company and role <input name="label" maxlength="120" placeholder="Optional label for your history"></label>
-          <label>Role focus <select name="role"><option>Use job description</option><option>Software Engineering</option><option>AI Platform Engineering</option></select></label>
+          <div>
+            <label for="role-focus">Role focus</label>
+            <select id="role-focus" name="role"><option>Use job description</option><option>Software Engineering</option><option>AI Platform Engineering</option></select>
+          </div>
         </div>
-        <label>Job description source <select id="job-source"><option value="paste">Paste text</option><option value="link">Public job link</option><option value="file">Upload a file</option></select></label>
+        <label for="job-source">Job description source</label>
+        <select id="job-source"><option value="paste">Paste text</option><option value="link">Public job link</option><option value="file">Upload a file</option></select>
         <div id="source-paste"><label>Job description <textarea name="job" rows="5" maxlength="36000" required></textarea></label></div>
         <div id="source-link" hidden><label>Job URL <input name="url" type="url" maxlength="3000" placeholder="https://…" disabled></label><small>For pages that require sign-in, paste the description.</small></div>
         <div id="source-file" hidden><label>Job description file <input name="file" type="file" accept=".txt,.md,.csv,.docx,.pdf" disabled></label><small>TXT, Markdown, CSV, DOCX or text-based PDF. Up to 6 MB.</small></div>
-        <label>Reference resume <select name="reference" id="reference-select"><option value="">None</option></select></label>
+        <label for="reference-select">Reference resume</label>
+        <select name="reference" id="reference-select"><option value="">None</option></select>
         <button id="generate">Generate draft</button>
       </form>
     </section>

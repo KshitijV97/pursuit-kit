@@ -1,0 +1,48 @@
+# MVP verification
+
+The tests use synthetic profiles and job posts. They simulate OpenCode Go and external job sites so that the suite does not depend on a subscription, the network, or personal career data. Browser tests drive the real local server in Chromium. The PDF tests inspect the browser's exported PDF.
+
+| Criterion | What must work |
+| --- | --- |
+| AC01 | Save a profile, generate a draft, check its evidence, approve it, reopen it from History, and export a PDF. |
+| AC02 | Accept pasted descriptions, public HTTPS job links, and uploaded documents. A selected reference is optional and guides style. |
+| AC03 | An unsupported number blocks export and identifies the cited note. A verified correction can be saved from that note and used in a new draft. |
+| AC04 | Keep professional experience and projects when the evidence exists. Sort roles newest first and retain saved project titles, repository links, and website links. |
+| AC05 | Preserve history when editing the profile. Require confirmation before losing a major section and refuse a stale editor save. |
+| AC06 | Keep Career profile on its own page and Settings in a dialog. Protect local requests, test the saved key without exposing it, and keep it out of app responses. |
+| AC07 | Export a real PDF up to two Letter pages, keep the approved content and its links, and block oversized output instead of cutting content. |
+
+Change the criteria intentionally when the product requirements change. Fix the implementation when it regresses. A skipped or unstarted criterion reports **Not run**.
+
+## Run on your machine
+
+Unit tests use the standard library. They exercise the Python application functions, storage, request handling, and the reporting code. The browser checks exercise the front-end controls in real workflows and need the test-only requirements.
+
+```sh
+python3 -m unittest discover -s tests/unit -v
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-test.txt
+python -m playwright install chromium
+python -m scripts.acceptance sanity
+python -m scripts.acceptance regression
+```
+
+The regression command writes `test-results/acceptance.json` with one verdict per criterion. On Linux, use `python -m playwright install --with-deps chromium` if your machine needs browser libraries.
+
+## Required checks and ongoing regression
+
+Main already requires **Lint, types, tests and build** and **Regression gate**. Those existing check names now run the unit suite and the sanity integration suite, respectively. The sanity job has a ten-minute timeout, including the browser install. The full **MVP regression** workflow runs after changes land on `main`, on a daily schedule, and on demand. Its result does not gate pull requests. Look in the run summary and the `mvp-acceptance` artifact for each criterion's result.
+
+## GitHub Projects setup
+
+A repository workflow token cannot update a user-owned GitHub Project. Once, as the project owner:
+
+1. Create or choose a personal GitHub Project for Pursuit Kit. Copy its number from its URL, for example `/users/your-name/projects/5` means project `5`.
+2. In this repository's **Settings → Secrets and variables → Actions → Variables**, add `MVP_PROJECT_NUMBER`. Add `MVP_PROJECT_OWNER` only if the project owner differs from the repository owner.
+3. Create a classic GitHub PAT with `project` and `repo` scopes as documented for user Projects. Save it in **Settings → Secrets and variables → Actions → Secrets** as `MVP_PROJECT_TOKEN`. Enter it directly in GitHub.
+4. After the workflow is on `main`, go to **Actions → MVP regression → Run workflow** and choose `main`. Check that the project shows one `Pursuit Kit AC…` card per criterion and expose the **Pursuit Kit regression** column in the view if necessary.
+
+The publisher creates those draft cards and its own status field the first time, then updates the same cards with the verdict and a link to the last run. It does not change the board's workflow Status field. An unconfigured or unauthorized project write is reported as a failure in the publish job. The Actions summary remains available. A manual run on a feature branch reports in Actions without overwriting the status for `main`.
+
+[GitHub's guide to automating Projects from Actions](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/automating-projects-using-actions)
