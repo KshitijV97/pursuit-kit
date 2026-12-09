@@ -1,0 +1,23 @@
+    <section id="profile" class="panel">
+      <h2>Career profile</h2>
+      <p>One record for your work, projects, hackathons and education. Use headings for jobs, schools and projects, and put one factual contribution or detail on each bullet. Under a project, add <code>Resume title: …</code>, <code>GitHub: …</code>, and <code>Website: …</code> to control what appears on the resume.</p>
+      <form id="profile-form">
+        <div class="fields">
+          <label>Name <input name="name" maxlength="250" autocomplete="name" required></label>
+          <label>Contact line <input name="contact" maxlength="250" placeholder="Email · Phone · City"></label>
+          <label>LinkedIn URL <input name="linkedin" type="url" maxlength="250"></label>
+          <label>Portfolio URL <input name="portfolio" type="url" maxlength="250"></label>
+          <label>GitHub profile URL <input name="github" type="url" maxlength="250"></label>
+        </div>
+        <label>Career notes (Markdown) <textarea name="career" id="career" rows="16" maxlength="90000" required spellcheck="true"></textarea></label>
+        <button>Save profile</button>
+      </form>
+      <details>
+        <summary>Import an existing document into your notes</summary>
+        <form id="import-form">
+          <p>Append text from a resume or a saved LinkedIn export, then remove or correct anything you don’t want treated as evidence before saving the profile.</p>
+          <label>Career document <input name="file" type="file" accept=".txt,.md,.csv,.docx,.pdf" required></label>
+          <button class="secondary">Append text for editing</button>
+        </form>
+      </details>
+    </section>

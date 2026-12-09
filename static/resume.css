@@ -1,0 +1,31 @@
+:root { font-family: Arial, sans-serif; font-size: 11pt; color: #111; background: white; }
+body { margin: .75rem auto; width: 7.2in; line-height: 1.24; }
+main, .sheet { width: 7.2in; overflow-wrap: anywhere; }
+.sheet { height: 9.6in; display: flow-root; }
+h1 { margin: 0 0 .25rem; font-size: 22pt; }
+h2 { margin: .68rem 0 .23rem; font-size: 13pt; border-bottom: 1px solid #444; }
+h3 { margin: .38rem 0 .14rem; font-size: 11pt; }
+p { margin: .12rem 0 .25rem; }
+ul { margin: .15rem 0 .36rem; padding-left: 1.15rem; }
+li { margin: .12rem 0; }
+a { color: #111; overflow-wrap: anywhere; }
+button { font: inherit; padding: .35rem .6rem; }
+.toolbar { display: flex; align-items: center; gap: .7rem; margin-bottom: .9rem; }
+.project-links { font-size: .92em; }
+.compact { font-size: 9.5pt; line-height: 1.2; }
+.compact h1 { font-size: 20pt; }
+.compact h2 { font-size: 11.5pt; margin-top: .47rem; }
+.compact h3 { font-size: 10pt; margin-top: .28rem; }
+.compact li { margin: .08rem 0; }
+@page { size: letter; margin: .65in; }
+@media screen {
+  .sheet + .sheet { border-top: 1px solid #aaa; }
+}
+@media print {
+  body { margin: 0; }
+  .toolbar { display: none; }
+  .sheet { break-inside: avoid; break-after: page; }
+  .sheet:last-child { break-after: auto; }
+  .over-page-limit main, .over-page-limit button { display: none; }
+  .over-page-limit .toolbar { display: block; }
+}
