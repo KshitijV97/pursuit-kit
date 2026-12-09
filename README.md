@@ -7,7 +7,7 @@ Pursuit Kit turns your career notes and a job description into a tailored softwa
 You need Git, **Python 3.10 or newer**, a browser, and a personal OpenCode Console API key from a workspace with an active **OpenCode Go** subscription. The app runs on your computer. You don't need to install Python packages or set up a server account.
 
 ```sh
-git clone --branch codex/spec-kit-restart https://github.com/KshitijV97/pursuit-kit.git
+git clone https://github.com/KshitijV97/pursuit-kit.git
 cd pursuit-kit
 python3 app.py
 ```
