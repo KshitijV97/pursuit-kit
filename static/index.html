@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><!-- page-title --></title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="banner">
+    <div class="banner-inner">
+      <div><h1>Pursuit Kit</h1><p>Your career record and tailored resumes</p></div>
+      <nav aria-label="Workspace">
+        <a href="/#job">New resume</a>
+        <a href="/profile"<!-- profile-current -->>Career profile</a>
+        <a href="/#references">References</a>
+        <a href="/#history">History</a>
+        <button id="open-settings" type="button" aria-haspopup="dialog">Settings</button>
+      </nav>
+    </div>
+  </header>
+  <main id="content">
+    <p id="notice" role="status" aria-live="polite">Opening your workspace…</p>
+    <!-- page-content -->
+  </main>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="dialog-heading">
+      <h2 id="settings-title">Settings</h2>
+      <form method="dialog"><button class="secondary" autofocus>Close</button></form>
+    </div>
+      <p id="key-status"></p>
+      <p>Drafting sends your job description and career notes to OpenCode Go. Your contact fields stay in this workspace. Use a <a href="https://opencode.ai/docs/console/go/" target="_blank" rel="noopener">Console key covered by your Go subscription</a>.</p>
+      <form id="settings-form">
+        <div class="fields">
+          <label>OpenCode Go API key <input name="key" type="password" maxlength="500" autocomplete="off" placeholder="Enter to set or replace the key"></label>
+          <label>Model ID <input name="model" value="glm-5.3-flash" maxlength="100" required></label>
+        </div>
+        <button class="secondary">Save settings</button>
+        <button class="secondary" id="check-go" type="button">Test Go key</button>
+        <p id="check-go-result" role="status"></p>
+      </form>
+  </dialog>
+</body>
+</html>

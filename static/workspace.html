@@ -1,0 +1,50 @@
+    <section id="job" class="panel">
+      <h2>New resume</h2>
+      <p id="profile-coverage" class="muted"></p>
+      <form id="job-form">
+        <div class="fields">
+          <label>Company and role <input name="label" maxlength="120" placeholder="Optional label for your history"></label>
+          <label>Role focus <select name="role"><option>Use job description</option><option>Software Engineering</option><option>AI Platform Engineering</option></select></label>
+        </div>
+        <label>Job description source <select id="job-source"><option value="paste">Paste text</option><option value="link">Public job link</option><option value="file">Upload a file</option></select></label>
+        <div id="source-paste"><label>Job description <textarea name="job" rows="5" maxlength="36000" required></textarea></label></div>
+        <div id="source-link" hidden><label>Job URL <input name="url" type="url" maxlength="3000" placeholder="https://…" disabled></label><small>For pages that require sign-in, paste the description.</small></div>
+        <div id="source-file" hidden><label>Job description file <input name="file" type="file" accept=".txt,.md,.csv,.docx,.pdf" disabled></label><small>TXT, Markdown, CSV, DOCX or text-based PDF. Up to 6 MB.</small></div>
+        <label>Reference resume <select name="reference" id="reference-select"><option value="">None</option></select></label>
+        <button id="generate">Generate draft</button>
+      </form>
+    </section>
+
+    <section id="evidence-issues" class="panel" hidden tabindex="-1" aria-labelledby="evidence-issues-title">
+      <h2 id="evidence-issues-title">Review draft evidence</h2>
+      <p id="evidence-issues-summary"></p>
+      <div id="evidence-issue-list"></div>
+    </section>
+
+    <section id="review" class="panel" hidden tabindex="-1">
+      <h2>Review resume</h2>
+      <p id="review-label"></p>
+      <p>Check each claim against the source shown beside it. If something overstates your work, correct the career profile or the job input and generate another draft.</p>
+      <div id="review-items"></div>
+      <div class="actions"><button id="approve" type="button">Approve resume</button><a id="print-link" class="button" target="_blank" rel="noopener" hidden>Open printable resume</a></div>
+    </section>
+
+    <section id="references" class="panel">
+      <h2>Reference resumes</h2>
+      <p>Save reference resumes to reuse their section choices and bullet length. Draft facts come from your career profile.</p>
+      <ul id="reference-list" class="records"></ul>
+      <details>
+        <summary>Add a reference</summary>
+        <form id="reference-form">
+          <label>Reference name <input name="name" maxlength="100"></label>
+          <label>Paste reference text <textarea name="content" rows="3" maxlength="36000"></textarea></label>
+          <label>Or upload a reference <input name="file" type="file" accept=".txt,.md,.csv,.docx,.pdf"></label>
+          <button class="secondary">Save reference</button>
+        </form>
+      </details>
+    </section>
+
+    <section id="history" class="panel">
+      <h2>Resume history</h2>
+      <ul id="history-list" class="records"></ul>
+    </section>
