@@ -44,7 +44,7 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.set_default_timeout(5000)
         self.page.on("pageerror", lambda error: self.page_errors.append(str(error)))
 
-    def fake_model(self, key, model, job, records, reference, role):
+    def fake_model(self, key, model, job, records, reference, role, reused=()):
         self.calls.append({"key": key, "job": job, "reference": reference, "role": role})
         return {"bullets": [sourced(records[0], self.proposal)]}, {"prompt_tokens": 40, "completion_tokens": 12}
 
@@ -107,6 +107,39 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.get_by_role("button", name="Open Example Platform")).to_be_visible()
         self.assertEqual(self.page_errors, [])
 
+    def test_reuses_approved_history_and_the_safe_list_in_a_new_printable_resume(self):
+        self.save_profile_and_key()
+        self.page.get_by_label("Company and role").fill("Prior platform job")
+        self.page.get_by_label("Job description", exact=True).fill(JOB)
+        self.page.get_by_role("button", name="Generate draft").click()
+        self.page.get_by_role("button", name="Approve resume").click()
+        self.page.get_by_role("button", name="Reuse Prior platform job for a new job").click()
+        expect(self.page.get_by_label("Start from an approved resume")).to_be_focused()
+
+        self.page.get_by_text("Add a reference", exact=True).click()
+        self.page.get_by_label("Reference name").fill("My safe resume")
+        self.page.get_by_label("Paste reference text").fill("- Built a dashboard for tracking production rollout status.")
+        self.page.get_by_label("Add this resume to my safe list").check()
+        self.page.get_by_role("button", name="Save reference").click()
+        self.page.get_by_label("Use my safe list").check()
+        self.page.get_by_label("Company and role").fill("Next platform job")
+        self.page.get_by_label("Job description", exact=True).fill(JOB + " Maintain the rollout dashboard.")
+        self.page.get_by_role("button", name="Generate draft").click()
+        expect(self.page.get_by_text("Reused 2 bullets.", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Reused from safe-list resume: My safe resume", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Reused from approved resume: Prior platform job", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("link", name="Open printable resume")).to_be_hidden()
+        self.page.get_by_role("button", name="Approve resume").click()
+        with self.page.expect_popup() as info:
+            self.page.get_by_role("link", name="Open printable resume").click()
+        printable = info.value
+        expect(printable.get_by_text("Built a Python scheduler for 3 services.", exact=True)).to_be_visible()
+        expect(printable.get_by_role("link", name="GitHub", exact=True)).to_have_attribute(
+            "href", "https://github.com/example/releases")
+        self.assertTrue(printable.pdf(prefer_css_page_size=True).startswith(b"%PDF-"))
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.page_errors, [])
+
     def test_link_and_file_job_inputs_and_optional_reference_reach_the_same_drafting_flow(self):
         self.save_profile_and_key()
         self.page.get_by_text("Add a reference", exact=True).click()
@@ -133,6 +166,43 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertEqual(self.calls[-1]["job"], "Maintain a distributed system.")
         self.page.get_by_role("button", name="Remove Example Style").click()
         expect(self.page.get_by_text("No references saved yet.")).to_be_visible()
+
+    def test_confirms_wrapped_wording_and_keeps_verified_bullets_after_a_mixed_result(self):
+        self.save_profile_and_key()
+        self.page.get_by_text("Add a reference", exact=True).click()
+        self.page.get_by_label("Reference name").fill("Approved example")
+        self.page.get_by_label("Paste reference text").fill(
+            "EXPERIENCE\n▪ Built a Python scheduler that runs\n  across 3 services.\nEDUCATION"
+        )
+        self.page.get_by_label("Add this resume to my safe list").check()
+        self.page.get_by_role("button", name="Save reference").click()
+        self.page.get_by_role("button", name="Confirm evidence for Approved example").click()
+        review = self.page.get_by_role("dialog", name="Confirm evidence for Approved example")
+        expect(review.get_by_label("Wording to reuse")).to_have_value("Built a Python scheduler that runs across 3 services.")
+        review.get_by_label("Career note").select_option(index=1)
+        expect(review.locator("#safe-note")).to_contain_text("Built a scheduler for 3 services using Python.")
+        review.get_by_label("I confirm this note supports", exact=False).check()
+        review.get_by_role("button", name="Confirm evidence", exact=True).click()
+        expect(review.get_by_text("Confirmed. The wording is available for future drafts.")).to_be_visible()
+        review.get_by_role("button", name="Close").click()
+        self.proposal = "Built a Python scheduler for 47 services."
+        self.page.get_by_label("Use my safe list").check()
+        self.page.get_by_label("Job description", exact=True).fill(JOB)
+        self.page.get_by_role("button", name="Generate draft").click()
+        expect(self.page.get_by_text("Missing from the cited note: 47.")).to_be_visible()
+        expect(self.page.get_by_text("Built a Python scheduler that runs across 3 services.", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("button", name="Approve resume")).to_be_disabled()
+        self.page.reload()
+        self.page.get_by_role("button", name="Open Use job description").click()
+        expect(self.page.get_by_role("button", name="Approve resume")).to_be_disabled()
+        self.page.get_by_role("button", name="Discard proposal 1").click()
+        self.page.get_by_role("button", name="Approve resume").click()
+        with self.page.expect_popup() as info:
+            self.page.get_by_role("link", name="Open printable resume").click()
+        expect(info.value.get_by_text("Built a Python scheduler that runs across 3 services.", exact=True)).to_be_visible()
+        expect(info.value.get_by_text("47 services", exact=False)).to_have_count(0)
+        self.assertTrue(info.value.pdf(prefer_css_page_size=True).startswith(b"%PDF-"))
+        self.assertEqual(self.page_errors, [])
 
     def test_missing_number_opens_the_exact_profile_note_and_a_verified_edit_allows_a_retry(self):
         self.save_profile_and_key()

@@ -22,7 +22,18 @@ On Windows, try `py -3 app.py` if `python3` is unavailable. The app opens at [ht
 4. **Review and save.** Click **Generate draft**, compare each bullet with its source, and click **Approve resume** when it reads accurately. Open **Print / Save PDF** and choose **Save as PDF** in the browser. The preview fits up to two US Letter pages. Turn off browser headers and footers if they appear.
 5. **Find it again.** **Resume history** on the main page holds your drafts. Approved resumes have a **Print / Save PDF** link. Your browser saves the exported PDF to the destination you choose.
 
-A small example for **Career notes (Markdown)**:
+## Reuse wording for the next job
+
+- **Use an approved resume.** Click **Reuse for new job** beside an approved resume in History. You can also choose **Recommend an approved resume for this job** in the new resume form. Enter the new job description and generate a draft.
+- **Use your own safe list.** Under **Reference resumes**, paste or upload a resume and select **Add this resume to my safe list**. Repeat for other resumes, or mark existing references with **Add to safe list**. Tick **Use my safe list** when drafting. You can use it alongside a History resume.
+- **Confirm the evidence.** Beside a safe-list resume, choose **Confirm evidence**. The app joins wrapped PDF lines into bullets. Pick a bullet, edit its wording if needed, and choose the career note that supports what you did and the result. A confirmation applies to that wording and note. If the note changes, confirm it again.
+- **Check what carried over.** Review shows the origin and current note for each reused bullet. The app can reuse an exact, unique evidence match without confirmation. When a new proposal fails a check, verified bullets remain saved. Discard the flagged proposals or correct the facts and generate again before approving.
+
+### What counts as marketable wording
+
+Pursuit Kit leads with relevant work and uses language an engineering hiring manager can understand. A strong bullet names what you did, what system or problem you worked on, and a result when the notes support it. The job description informs which facts to highlight. Keep genuine technical keywords, and use ownership verbs and numbers only when the career note supports them. For example, “Tuned SQL queries and added covering indexes to reduce I/O” tells the reader more than “Responsible for cutting-edge database optimization.”
+
+## Career notes example
 
 ```markdown
 # Work experience
