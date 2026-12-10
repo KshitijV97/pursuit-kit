@@ -104,7 +104,24 @@ async function refresh(initial = false) {
   options.replaceChildren(new Option("None", ""));
   for (const ref of state.references) {
     options.add(new Option(ref.name, ref.id));
-    const item = node("li", ref.name);
+    const item = node("li");
+    item.append(node("span", ref.name + (ref.safeForReuse ? " · Safe list" : "")));
+    const controls = node("div", "", "record-actions");
+    const safe = node("button", ref.safeForReuse ? "Take off safe list" : "Add to safe list", "secondary");
+    safe.type = "button";
+    safe.setAttribute("aria-label", (ref.safeForReuse ? "Take off safe list: " : "Add to safe list: ") + ref.name);
+    safe.addEventListener("click", async () => {
+      safe.disabled = true;
+      try {
+        await api("/api/references/reuse", { id: ref.id, safeForReuse: !ref.safeForReuse });
+        await refresh();
+        message(ref.safeForReuse ? "Resume taken off the safe list." : "Resume added to the safe list.");
+      } catch (error) {
+        message(error.message, true);
+      } finally {
+        safe.disabled = false;
+      }
+    });
     const remove = node("button", "Remove", "secondary");
     remove.type = "button";
     remove.setAttribute("aria-label", `Remove ${ref.name}`);
@@ -117,11 +134,27 @@ async function refresh(initial = false) {
         message(error.message, true);
       }
     });
-    item.append(remove);
+    controls.append(safe, remove);
+    item.append(controls);
     references.append(item);
   }
   if (state.references.some(({ id }) => id === previous)) options.value = previous;
   listEmpty(references, "No references saved yet.");
+
+  const safeList = select("reuse-safe-list");
+  safeList.disabled = !state.references.some((ref) => ref.safeForReuse);
+  if (safeList.disabled) safeList.checked = false;
+
+  const reuseHistory = select("reuse-history");
+  const previousHistory = reuseHistory.value;
+  const approved = state.runs.filter((item) => item.approved);
+  reuseHistory.replaceChildren(new Option("Start from career notes", ""));
+  if (approved.length) reuseHistory.add(new Option("Recommend an approved resume for this job", "recommended"));
+  for (const item of approved) {
+    const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(item.created));
+    reuseHistory.add(new Option(`${item.label} · ${date}`, item.id));
+  }
+  if (Array.from(reuseHistory.options).some((option) => option.value === previousHistory)) reuseHistory.value = previousHistory;
 
   const history = select("history-list");
   history.replaceChildren();
@@ -142,12 +175,19 @@ async function refresh(initial = false) {
     const controls = node("div", "", "record-actions");
     controls.append(load);
     if (item.approved) {
+      const reuse = node("button", "Reuse for new job", "secondary");
+      reuse.type = "button";
+      reuse.setAttribute("aria-label", `Reuse ${item.label} for a new job`);
+      reuse.addEventListener("click", () => {
+        reuseHistory.value = item.id;
+        reuseHistory.focus();
+      });
       const print = node("a", "Print / Save PDF", "button secondary");
       print.href = `/print/${item.id}`;
       print.target = "_blank";
       print.rel = "noopener";
       print.setAttribute("aria-label", `Print or save PDF for ${item.label}`);
-      controls.append(print);
+      controls.append(reuse, print);
     }
     row.append(controls);
     history.append(row);
@@ -214,6 +254,15 @@ function showRun(run, focus = true) {
   const review = select("review");
   review.hidden = false;
   select("review-label").textContent = run.label;
+  const reuseSummary = select("reuse-summary");
+  reuseSummary.hidden = !run.reuse;
+  if (run.reuse) {
+    const { kept, unverified } = run.reuse;
+    const result = kept ? `Reused ${kept} ${kept === 1 ? "bullet" : "bullets"}.`
+      : "No matching approved wording was reused. The draft uses your career notes.";
+    const skipped = unverified ? ` Skipped ${unverified} potential ${unverified === 1 ? "match" : "matches"} without a unique current career note. If accurate, add or update the evidence in Career profile.` : "";
+    reuseSummary.textContent = result + skipped;
+  }
   const rows = select("review-items");
   rows.replaceChildren();
   const shownProjectLinks = new Set();
@@ -233,6 +282,10 @@ function showRun(run, focus = true) {
       }
     }
     if (bullet.from_profile) generated.append(node("p", "Included from your saved notes.", "muted"));
+    if (bullet.reused) {
+      const origin = bullet.reused.kind === "history" ? "Approved resume" : "Safe-list resume";
+      generated.append(node("p", `Reused from ${origin.toLowerCase()}: ${bullet.reused.label}`, "muted"));
+    }
     const cited = node("div");
     cited.append(node("h3", "Career evidence"), node("p", bullet.source.heading), node("p", bullet.source.evidence));
     row.append(generated, cited);
@@ -337,10 +390,11 @@ action(select("import-form"), async (form) => {
 
 action(select("reference-form"), async (form) => {
   const file = await encode(form.get("file"));
-  await api("/api/references", { name: form.get("name"), content: form.get("content"), file });
+  const safeForReuse = form.has("safeForReuse");
+  await api("/api/references", { name: form.get("name"), content: form.get("content"), file, safeForReuse });
   select("reference-form").reset();
   await refresh();
-  message("Reference saved.");
+  message(safeForReuse ? "Reference saved to the safe list." : "Reference saved.");
 });
 
 action(jobForm, async (form) => {
@@ -350,7 +404,7 @@ action(jobForm, async (form) => {
   button.textContent = "Generating…";
   message("Generating a draft. This can take a minute.");
   try {
-    const run = await api("/api/generate", { ...Object.fromEntries(form), file });
+    const run = await api("/api/generate", { ...Object.fromEntries(form), file, reuseSafeList: form.has("reuseSafeList") });
     showRun(run);
     message("Draft ready for review.");
     await refresh();

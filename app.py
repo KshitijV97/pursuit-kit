@@ -43,6 +43,13 @@ CORE_SECTIONS = {"Experience": 3, "Projects": 2, "Hackathons": 1}
 SOURCE_LINK = re.compile(r"(?<![\w/])(?:https?://|(?:www\.|github\.com/|gitlab\.com/))[^\s<>()]+", re.I)
 PROJECT_METADATA = re.compile(r"^(resume title|github(?: repo(?:sitory)?)?|repo(?:sitory)?|website|project website|live site|demo)\s*:\s*(.+)$", re.I)
 PROJECT_SECTIONS = ("Projects", "Hackathons")
+REUSE_LIMIT = 6
+REUSE_STOP_WORDS = frozenset("""
+    about across and are build built business candidate company develop engineering engineer
+    experience for from have help including into job join looking maintain more our people
+    related relevant required requirements role strong team teams technology that the their
+    this through using use work worked working will with years you your
+""".split())
 PROFILE_FIELDS = ("name", "contact", "linkedin", "portfolio", "github")
 DOCX_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 CAREER_TEMPLATE = """# Work experience
@@ -502,7 +509,96 @@ def reference_style(content):
             "average_bullet_words": round(sum(len(line.split()) for line in bullets) / len(bullets)) if bullets else None}
 
 
-def generate_go(key, model, job, records, reference, role):
+def reuse_terms(value):
+    words = re.findall(r"[a-z][a-z0-9]*(?:[+#]+|(?:[.-][a-z0-9]+)*)", value.casefold())
+    return {word for word in words if len(word) > 1 or word == "c"} - REUSE_STOP_WORDS
+
+
+def reuse_identity(record):
+    return tuple(" ".join(record[key].split()) for key in ("category", "heading", "evidence"))
+
+
+def select_reusable_bullets(job, role, records, approved_runs, history_choice, safe_references):
+    """Match approved wording to current evidence before scoring it against the new job."""
+    job_terms = reuse_terms(job)
+    by_identity = {}
+    by_wording = {}
+    for record in records:
+        by_identity.setdefault(reuse_identity(record), []).append(record)
+        by_wording.setdefault(" ".join(record["evidence"].split()), {})[record["id"]] = record
+
+    def score(wording, source):
+        return 2 * len(job_terms & reuse_terms(wording)) + len(job_terms & reuse_terms(source["evidence"]))
+
+    def reusable(wording, source, origin):
+        section = section_for_source(source)
+        if not section or not 18 <= len(wording) <= 280 or any(ord(char) < 32 for char in wording):
+            return None
+        return {"section": section, "text": wording, "source": source, "reused": origin}
+
+    ranked_runs = []
+    skipped = 0
+    for run in approved_runs:
+        origin = {"kind": "history", "id": run["id"], "label": run["label"]}
+        candidates = []
+        stale = 0
+        for old in run["bullets"]:
+            wording = old["text"]
+            matches = by_identity.get(reuse_identity(old["source"]), [])
+            if len(matches) != 1:
+                stale += bool(score(wording, old["source"]))
+                continue
+            source = matches[0]
+            candidate = reusable(wording, source, origin)
+            if candidate and safe_references:
+                by_wording.setdefault(" ".join(wording.split()), {})[source["id"]] = source
+            relevance = score(wording, source)
+            if candidate and relevance:
+                if candidate["section"] in PROJECT_SECTIONS and old.get("display_title"):
+                    candidate["project_title"] = old["display_title"]
+                candidates.append((relevance, candidate))
+        if history_choice and (history_choice == "recommended" or history_choice == run["id"]):
+            strength = sum(sorted((points for points, _ in candidates), reverse=True)[:REUSE_LIMIT])
+            ranked_runs.append((strength, role == run.get("role"), candidates, stale))
+
+    selected = []
+    if ranked_runs:
+        _, _, selected, skipped = max(ranked_runs, key=lambda run: run[:2])
+    used_wording = set()
+    for ref in safe_references:
+        origin = {"kind": "safe_list", "id": ref["id"], "label": ref["name"]}
+        for line in ref["content"].splitlines():
+            wording = re.sub(r"^[-*•–]\s+|^\d+[.)]\s+", "", line.strip())
+            wording = " ".join(wording.split())
+            if not 18 <= len(wording) <= 280 or wording.startswith(("#", "http")) or wording in used_wording:
+                continue
+            matches = by_wording.get(wording, {})
+            used_wording.add(wording)
+            if len(matches) != 1:
+                skipped += bool(job_terms & reuse_terms(wording))
+                continue
+            source = next(iter(matches.values()))
+            relevance = score(wording, source)
+            candidate = reusable(wording, source, origin)
+            if candidate and relevance:
+                selected.append((relevance, candidate))
+
+    result = []
+    used_sources = set()
+    used_text = set()
+    for _, bullet in sorted(selected, key=lambda choice: (-choice[0], choice[1]["reused"]["kind"] != "safe_list")):
+        source_id = bullet["source"]["id"]
+        wording = " ".join(bullet["text"].split()).casefold()
+        if source_id not in used_sources and wording not in used_text:
+            result.append(bullet)
+            used_sources.add(source_id)
+            used_text.add(wording)
+            if len(result) == REUSE_LIMIT:
+                break
+    return result, skipped
+
+
+def generate_go(key, model, job, records, reference, role, reused=()):
     instructions = (
         "Write a concise, single-column industry resume for the role focus supplied. "
         "For Software Engineering prioritize shipped systems, ownership, performance and delivery. "
@@ -529,6 +625,11 @@ def generate_go(key, model, job, records, reference, role):
         f"Use 1–16 bullets, at most 280 characters each, and sections from {', '.join(SECTIONS)}. "
         "Order the sections and bullets by relevance and keep items of each section together."
     )
+    if reused:
+        instructions += (
+            " The reserved evidence IDs already have approved wording. Write only complementary bullets "
+            "using other evidence IDs. Return an empty bullets list if no additions are warranted."
+        )
     payload = {
         "model": model, "max_tokens": 5000,
         "messages": [{"role": "system", "content": instructions},
@@ -537,7 +638,8 @@ def generate_go(key, model, job, records, reference, role):
                          "career_evidence": [{**{key: row[key] for key in ("id", "category", "heading", "evidence")},
                                               "resume_section": section_for_source(row)}
                                              for row in records],
-                         "style_reference": reference_style(reference)
+                         "style_reference": reference_style(reference),
+                         "reserved_evidence_ids": [bullet["source"]["id"] for bullet in reused],
                      }, ensure_ascii=False)}],
     }
     request = Request(ENDPOINT, data=json.dumps(payload).encode(), method="POST",
@@ -597,10 +699,11 @@ def resolve_source(records, indexed, source_id, excerpt):
     return exact_matches[0] if len(exact_matches) == 1 else None
 
 
-def validate_draft(draft, records):
+def validate_draft(draft, records, allow_empty=False):
     bullets = draft.get("bullets") if isinstance(draft, dict) else None
-    if not isinstance(bullets, list) or not 1 <= len(bullets) <= 16:
-        raise UserError("The model must return 1–16 bullets. No resume was saved.")
+    minimum = 0 if allow_empty else 1
+    if not isinstance(bullets, list) or not minimum <= len(bullets) <= 16:
+        raise UserError(f"The model must return {minimum}–16 bullets. No resume was saved.")
     lookup = {item["id"]: item for item in records}
     validated = []
     issues = []
@@ -669,7 +772,7 @@ def complete_core_sections(bullets, records, job):
     ordered = ordered_resume_bullets(selected)
     if len(ordered) <= 16:
         return ordered
-    reserved = set()
+    reserved = {index for index, bullet in enumerate(ordered) if "reused" in bullet}
     for section, minimum in CORE_SECTIONS.items():
         reserved.update([index for index, bullet in enumerate(ordered) if bullet["section"] == section][:minimum])
     flexible = [index for index in range(len(ordered)) if index not in reserved]
@@ -727,6 +830,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job):
     token = secrets.token_urlsafe()
     generating = Lock()
     saving_profile = Lock()
+    changing_references = Lock()
     valid_id = re.compile(r"^[a-f0-9]{32}$")
 
     class Handler(BaseHTTPRequestHandler):
@@ -775,7 +879,9 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job):
                     self.send(200, (ROOT / "static" / name).read_bytes(), media + "; charset=utf-8")
                 elif route == "/api/state":
                     settings = library.read("settings.json", {})
-                    references = [{"id": item["id"], "name": item["name"]} for item in library.list_items("references")]
+                    references = [{"id": item["id"], "name": item["name"],
+                                   "safeForReuse": item.get("safeForReuse") is True}
+                                  for item in library.list_items("references")]
                     history = sorted(library.list_items("runs"), key=lambda item: item["created"], reverse=True)
                     profile = library.profile()
                     coverage = Counter(map(section_for_source, evidence(profile["career"])))
@@ -839,12 +945,27 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job):
                     if not content or not name:
                         raise UserError("Enter a name and add the reference resume text or file.")
                     identifier = uuid4().hex
-                    library.write(f"references/{identifier}.json", {"id": identifier, "name": name, "content": content})
+                    library.write(f"references/{identifier}.json", {
+                        "id": identifier, "name": name, "content": content,
+                        "safeForReuse": payload.get("safeForReuse") is True,
+                    })
+                elif route == "/api/references/reuse":
+                    identifier = string_field(payload, "id", 32)
+                    if not valid_id.fullmatch(identifier) or not isinstance(payload.get("safeForReuse"), bool):
+                        raise UserError("Choose a saved reference and its reuse setting.")
+                    with changing_references:
+                        path = f"references/{identifier}.json"
+                        reference = library.read(path)
+                        if not reference:
+                            raise UserError("This reference no longer exists.")
+                        reference["safeForReuse"] = payload["safeForReuse"]
+                        library.write(path, reference)
                 elif route == "/api/references/remove":
                     identifier = string_field(payload, "id", 32)
                     if not valid_id.fullmatch(identifier):
                         raise UserError("Invalid reference.")
-                    (library.root / f"references/{identifier}.json").unlink(missing_ok=True)
+                    with changing_references:
+                        (library.root / f"references/{identifier}.json").unlink(missing_ok=True)
                 elif route == "/api/generate":
                     if not generating.acquire(blocking=False):
                         raise UserError("A draft is already running. Wait for it to finish.")
@@ -887,8 +1008,6 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job):
                 raise UserError("Your saved career notes contain only education. Add work experience or projects in Career profile before generating an engineering resume.")
             settings = library.read("settings.json", {})
             key = chosen_go_key(settings)
-            if not key:
-                raise UserError("Save your OpenCode Go key in Settings first.")
             model = settings.get("model", MODEL)
             job = string_field(payload, "job", 36_000)
             url = string_field(payload, "url", 3000)
@@ -915,11 +1034,36 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job):
             draft_records = [row for row in records if not project_metadata(row)]
             if not draft_records:
                 raise UserError("Add a description or accomplishment for your projects before generating.")
-            output, usage = model_call(key, model, job, draft_records, reference, role)
-            bullets = attach_project_details(complete_core_sections(validate_draft(output, draft_records), draft_records, job), records)
+            history_choice = string_field(payload, "reuseHistory", 32)
+            use_safe_list = payload.get("reuseSafeList") is True
+            reused, skipped = [], 0
+            if history_choice or use_safe_list:
+                if history_choice and history_choice != "recommended" and not valid_id.fullmatch(history_choice):
+                    raise UserError("Choose an approved resume from History.")
+                approved = sorted((run for run in library.list_items("runs") if run["approved"] is True),
+                                  key=lambda run: run["created"], reverse=True)
+                if history_choice not in ("", "recommended") and not any(run["id"] == history_choice for run in approved):
+                    raise UserError("This resume is unavailable for reuse. Choose an approved resume from History.")
+                safe_refs = sorted((item for item in library.list_items("references") if item.get("safeForReuse") is True),
+                                   key=lambda item: (item["name"].casefold(), item["id"])) if use_safe_list else []
+                reused, skipped = select_reusable_bullets(job, role, draft_records, approved, history_choice, safe_refs)
+            reserved_ids = {bullet["source"]["id"] for bullet in reused}
+            generated, usage = [], {}
+            if not reused or reserved_ids != {record["id"] for record in draft_records}:
+                if not key:
+                    raise UserError("Save your OpenCode Go key in Settings first.")
+                extra = {"reused": reused} if reused else {}
+                output, usage = model_call(key, model, job, draft_records, reference, role, **extra)
+                generated = [
+                    bullet for bullet in validate_draft(output, draft_records, allow_empty=bool(reused))
+                    if bullet["source"]["id"] not in reserved_ids
+                ]
+            bullets = attach_project_details(complete_core_sections(reused + generated, draft_records, job), records)
             run = {"id": uuid4().hex, "label": title or role, "created": datetime.now(timezone.utc).isoformat(),
                    "job": job, "url": url, "role": role, "contact": {key: profile[key] for key in PROFILE_FIELDS},
                    "model": model, "usage": usage, "bullets": bullets, "approved": False}
+            if history_choice or use_safe_list:
+                run["reuse"] = {"kept": len(reused), "unverified": skipped}
             library.write(f"runs/{run['id']}.json", run)
             return run
 

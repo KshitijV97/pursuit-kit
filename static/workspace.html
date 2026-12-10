@@ -16,6 +16,10 @@
         <div id="source-file" hidden><label>Job description file <input name="file" type="file" accept=".txt,.md,.csv,.docx,.pdf" disabled></label><small>TXT, Markdown, CSV, DOCX or text-based PDF. Up to 6 MB.</small></div>
         <label for="reference-select">Reference resume</label>
         <select name="reference" id="reference-select"><option value="">None</option></select>
+        <label for="reuse-history">Start from an approved resume</label>
+        <select name="reuseHistory" id="reuse-history"><option value="">Start from career notes</option></select>
+        <label class="check-option"><input name="reuseSafeList" id="reuse-safe-list" type="checkbox" aria-describedby="reuse-help" disabled> Use my safe list</label>
+        <small id="reuse-help">Reuse wording from the resumes marked safe below when it matches current career evidence.</small>
         <button id="generate">Generate draft</button>
       </form>
     </section>
@@ -29,6 +33,7 @@
     <section id="review" class="panel" hidden tabindex="-1">
       <h2>Review resume</h2>
       <p id="review-label"></p>
+      <p id="reuse-summary" class="muted" hidden></p>
       <p>Check each claim against the source shown beside it. If something overstates your work, correct the career profile or the job input and generate another draft.</p>
       <div id="review-items"></div>
       <div class="actions"><button id="approve" type="button">Approve resume</button><a id="print-link" class="button" target="_blank" rel="noopener" hidden>Open printable resume</a></div>
@@ -36,7 +41,7 @@
 
     <section id="references" class="panel">
       <h2>Reference resumes</h2>
-      <p>Save reference resumes to reuse their section choices and bullet length. Draft facts come from your career profile.</p>
+      <p>References guide style. Mark your own resumes safe for reuse to keep matching wording across applications.</p>
       <ul id="reference-list" class="records"></ul>
       <details>
         <summary>Add a reference</summary>
@@ -44,6 +49,7 @@
           <label>Reference name <input name="name" maxlength="100"></label>
           <label>Paste reference text <textarea name="content" rows="3" maxlength="36000"></textarea></label>
           <label>Or upload a reference <input name="file" type="file" accept=".txt,.md,.csv,.docx,.pdf"></label>
+          <label class="check-option"><input name="safeForReuse" type="checkbox"> Add this resume to my safe list</label>
           <button class="secondary">Save reference</button>
         </form>
       </details>

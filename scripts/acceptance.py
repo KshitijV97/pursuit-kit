@@ -34,6 +34,12 @@ CRITERIA = {
     "AC07": ("Print valid PDFs within the two-page limit and retain all approved content", [
         BROWSER + "test_print_pdf_fits_dense_resume_in_two_pages_and_refuses_to_truncate_a_longer_one",
     ]),
+    "AC08": ("Reuse approved resumes and safe-list wording with current evidence", [
+        API + "test_approved_history_reuses_a_verbatim_bullet_after_its_note_moves",
+        API + "test_unrelated_jobs_and_changed_notes_do_not_reuse_history",
+        API + "test_safe_list_uses_only_marked_references_and_identifies_skipped_wording",
+        BROWSER + "test_reuses_approved_history_and_the_safe_list_in_a_new_printable_resume",
+    ]),
 }
 SANITY = (
     CRITERIA["AC01"][1][0],

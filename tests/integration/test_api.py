@@ -17,8 +17,9 @@ class TestWorkflow(unittest.TestCase):
         self.fetch_calls = []
         self.output = OUTPUT
 
-        def writer(key, model, job, career, reference, role):
+        def writer(key, model, job, career, reference, role, reused=()):
             self.model_calls.append((key, model, job, career, reference, role))
+            self.reused_by_model = reused
             return self.output, {"prompt_tokens": 40, "completion_tokens": 12}
 
         def fetch(url):
@@ -135,6 +136,94 @@ class TestWorkflow(unittest.TestCase):
         self.assertEqual([bullet["section"] for bullet in run["bullets"]], ["Experience", "Projects", "Education"])
         self.assertTrue(all(bullet["from_profile"] for bullet in run["bullets"][:2]))
         self.assertEqual(run["bullets"][0]["source"]["heading"], "Engineer at Example")
+
+    def test_approved_history_reuses_a_verbatim_bullet_after_its_note_moves(self):
+        career = PROFILE["career"] + "\n- Improved a PostgreSQL backup and recovery process."
+        self.assertEqual(self.request("POST", "/api/profile", {**PROFILE, "career": career})[0], 200)
+        self.assertEqual(self.request("POST", "/api/settings", {"model": "glm-5.3-flash", "key": "fake"})[0], 200)
+        job = {"job": JOB + " Own PostgreSQL backup and recovery.", "role": "Software Engineering"}
+        _, prior = self.request("POST", "/api/generate", {**job, "label": "Prior job"})
+        old_id = prior["id"]
+        self.assertEqual(self.request("POST", "/api/generate", {**job, "reuseHistory": old_id})[0], 400)
+        self.assertEqual(self.request("POST", "/api/approve", {"id": old_id})[0], 200)
+        self.assertEqual(self.request("POST", "/api/profile", {
+            **PROFILE, "career": "\n".join(career.splitlines()[:2] + [""] + career.splitlines()[2:]),
+            "careerRevision": self.request("GET", "/api/state")[1]["profileRevision"],
+        })[0], 200)
+        current = evidence(self.request("GET", "/api/state")[1]["profile"]["career"])
+        self.output = {"bullets": []}
+        status, reused = self.request("POST", "/api/generate", {**job, "reuseHistory": "recommended", "label": "New job"})
+        self.assertEqual(status, 200, reused)
+        self.assertFalse(reused["approved"])
+        self.assertEqual(reused["label"], "New job")
+        self.assertEqual(reused["reuse"], {"kept": 2, "unverified": 0})
+        kept = next(bullet for bullet in reused["bullets"] if bullet["text"] == prior["bullets"][0]["text"])
+        self.assertEqual(kept["source"], current[0])
+        self.assertEqual(kept["reused"], {"kind": "history", "id": old_id, "label": "Prior job"})
+        self.assertEqual(len(self.model_calls), 1)
+        old = self.request("GET", f"/api/runs/{old_id}")[1]
+        self.assertTrue(old["approved"])
+        self.assertEqual(old["bullets"], prior["bullets"])
+        self.assertEqual(self.request("GET", f'/print/{reused["id"]}')[0], 409)
+
+    def test_safe_list_uses_only_marked_references_and_identifies_skipped_wording(self):
+        career = PROFILE["career"] + (
+            "\n- Automated PostgreSQL backup and recovery."
+            "\n# Projects\n## Releases\n- Built a Python rollout dashboard."
+        )
+        self.assertEqual(self.request("POST", "/api/profile", {**PROFILE, "career": career})[0], 200)
+        self.assertEqual(self.request("POST", "/api/settings", {"model": "glm-5.3-flash", "key": "fake"})[0], 200)
+        for payload in (
+            {"name": "My original", "content": "- Built a scheduler for 3 services using Python.\n"
+                                               "- Invented Jordan's Python payment gateway."},
+            {"name": "My second resume", "safeForReuse": True,
+             "file": file_data("resume.md", b"- Automated PostgreSQL backup and recovery.")},
+            {"name": "Style only", "content": "- Built a Python rollout dashboard."},
+        ):
+            self.assertEqual(self.request("POST", "/api/references", payload)[0], 200)
+        state = self.request("GET", "/api/state")[1]
+        refs = {item["name"]: item for item in state["references"]}
+        self.assertFalse(refs["My original"]["safeForReuse"])
+        self.assertTrue(refs["My second resume"]["safeForReuse"])
+        self.assertNotIn("Invented Jordan", json.dumps(state))
+        original_id = refs["My original"]["id"]
+        self.assertEqual(self.request("POST", "/api/references/reuse", {"id": original_id, "safeForReuse": True})[0], 200)
+        row = evidence(career)[-1]
+        self.output = {"bullets": [{**sourced(row, row["evidence"]), "section": "Projects"}]}
+        status, run = self.request("POST", "/api/generate", {
+            "job": JOB + " Maintain PostgreSQL backup.", "role": "Software Engineering", "reuseSafeList": True,
+        })
+        self.assertEqual(status, 200, run)
+        self.assertEqual(run["reuse"], {"kept": 2, "unverified": 1})
+        self.assertEqual({bullet["reused"]["label"] for bullet in self.reused_by_model}, {"My original", "My second resume"})
+        self.assertNotIn("reused", run["bullets"][-1])
+        self.assertNotIn("Invented Jordan", json.dumps(run))
+        self.assertEqual(self.request("POST", "/api/references/reuse", {"id": original_id, "safeForReuse": False})[0], 200)
+        status, run = self.request("POST", "/api/generate", {
+            "job": JOB + " Maintain PostgreSQL backup.", "role": "Software Engineering", "reuseSafeList": True,
+        })
+        self.assertEqual(status, 200, run)
+        self.assertEqual(run["reuse"], {"kept": 1, "unverified": 0})
+
+    def test_unrelated_jobs_and_changed_notes_do_not_reuse_history(self):
+        self.setup_profile()
+        job = {"job": JOB, "role": "Software Engineering"}
+        _, prior = self.request("POST", "/api/generate", job)
+        self.assertEqual(self.request("POST", "/api/approve", {"id": prior["id"]})[0], 200)
+        status, unrelated = self.request("POST", "/api/generate", {
+            **job, "job": "Design network firewall policies and operate Linux routers.", "reuseHistory": prior["id"],
+        })
+        self.assertEqual(status, 200, unrelated)
+        self.assertEqual(unrelated["reuse"], {"kept": 0, "unverified": 0})
+        updated = PROFILE["career"].replace("3 services", "2 services")
+        self.assertEqual(self.request("POST", "/api/profile", {
+            **PROFILE, "career": updated, "careerRevision": self.request("GET", "/api/state")[1]["profileRevision"],
+        })[0], 200)
+        self.output = {"bullets": [sourced(evidence(updated)[0], "Built a Python scheduler for 2 services.")]}
+        status, stale = self.request("POST", "/api/generate", {**job, "reuseHistory": prior["id"]})
+        self.assertEqual(status, 200, stale)
+        self.assertEqual(stale["reuse"], {"kept": 0, "unverified": 1})
+        self.assertNotIn("3 services", stale["bullets"][0]["text"])
 
     def test_export_uses_project_titles_and_links_and_sorts_experience_independently_of_model_order(self):
         career = (

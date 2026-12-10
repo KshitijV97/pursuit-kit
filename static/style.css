@@ -20,6 +20,8 @@ p { margin: .45rem 0 1rem; }
 .fields, .claim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
 label { display: block; font-weight: 600; margin: .55rem 0; }
 input, select, textarea { display: block; width: 100%; padding: .58rem; margin-top: .22rem; border: 1px solid #6b8085; border-radius: .3rem; background: white; color: inherit; font: inherit; }
+.check-option { display: flex; align-items: center; gap: .5rem; }
+.check-option input { width: auto; margin: 0; }
 textarea { resize: vertical; }
 #career { font-family: ui-monospace, monospace; font-size: .94rem; }
 button, .button { display: inline-block; font: inherit; font-weight: 650; border: 1px solid #174e54; border-radius: .35rem; padding: .45rem .75rem; background: #174e54; color: white; cursor: pointer; text-decoration: none; }

@@ -11,10 +11,19 @@ flowchart LR
     B --> E["OpenCode Go"]
     D --> E
     F["Optional reference style statistics"] --> E
+    H["Approved History and owner-marked safe list"] --> I["Match relevant wording to current notes locally"]
+    B --> I
+    D --> I
+    I --> J["Keep matching bullets verbatim"]
+    J -->|"Reserve their evidence IDs"| E
     E --> G["Draft bullets with source IDs and excerpts"]
+    J --> K["Assemble new draft"]
+    G --> K
 ```
 
 Each note keeps its role or project heading and a source ID. The app sends the eligible notes, job text, and role focus to OpenCode Go. An optional reference contributes section suggestions and bullet-length statistics. The model returns proposed bullets, the source ID for each one, and a verbatim excerpt from its cited note.
+
+When reuse is enabled, the app scores up to six eligible bullets by shared job terms. A prior bullet's category, heading, and note text must resolve to one current evidence record, even if its line number changed. Safe-list lines must match a unique current note or a previously approved bullet with current evidence. The app sends reserved evidence IDs so the model can write other bullets. It skips the model entirely if reused bullets already represent all eligible evidence. Safe-list text stays local. A reference selected for style contributes only statistics.
 
 ## 2. Verify and assemble the draft
 
@@ -27,7 +36,7 @@ flowchart TD
     D -- "Yes" --> F["Assemble and save a reviewable draft"]
 ```
 
-If the returned ID is wrong, the app can recover only when the excerpt matches one unique note. Unsupported numbers are shown beside the cited note so you can check the original. If the model omits Experience or Projects that you have recorded, the app adds selected notes verbatim for review. It sorts Experience by date and attaches the saved titles and links for projects included in the draft.
+If the returned ID is wrong, the app can recover only when the excerpt matches one unique note. Unsupported numbers are shown beside the cited note so you can check the original. The app keeps the wording of reused bullets when a new bullet cites the same record. If Experience or Projects are underrepresented, the app adds selected notes verbatim for review. It sorts Experience by date and attaches the saved titles and links for projects included in the draft. An approved source resume stays intact, and the new draft starts unapproved.
 
 ## 3. Review and export
 

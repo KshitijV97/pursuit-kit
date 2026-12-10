@@ -22,7 +22,13 @@ On Windows, try `py -3 app.py` if `python3` is unavailable. The app opens at [ht
 4. **Review and save.** Click **Generate draft**, compare each bullet with its source, and click **Approve resume** when it reads accurately. Open **Print / Save PDF** and choose **Save as PDF** in the browser. The preview fits up to two US Letter pages. Turn off browser headers and footers if they appear.
 5. **Find it again.** **Resume history** on the main page holds your drafts. Approved resumes have a **Print / Save PDF** link. Your browser saves the exported PDF to the destination you choose.
 
-A small example for **Career notes (Markdown)**:
+## Reuse wording for the next job
+
+- **Use an approved resume.** Click **Reuse for new job** beside an approved resume in History. You can also choose **Recommend an approved resume for this job** in the new resume form. Enter the new job description and generate a draft.
+- **Use your own safe list.** Under **Reference resumes**, paste or upload a resume and select **Add this resume to my safe list**. Repeat for other resumes, or mark existing references with **Add to safe list**. Tick **Use my safe list** when drafting. You can use it alongside a History resume.
+- **Check what carried over.** Review shows the origin and current career evidence for each reused bullet. Imported wording can be reused when a line matches exactly one current career note or an already-approved bullet with current evidence. If the note changed, matches more than one source, or is missing, the app skips the old wording. Add accurate missing facts in **Career profile** and try again. Every new draft needs its own approval.
+
+## Career notes example
 
 ```markdown
 # Work experience
