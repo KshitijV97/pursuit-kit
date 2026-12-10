@@ -55,8 +55,8 @@ HEADINGS = re.compile(
 OTHER_HEADINGS = re.compile(r"^(?:about|who (?:we|you) are|(?:pay and )?benefits|compensation|how to apply|"
                             r"equal (?:employment )?opportunity|salary|perks|why join us|in-office expectations)\b", re.I)
 ELIGIBILITY = re.compile(r"\b(?:citizenship|work authori[sz]ation|security clearance|"
-                         r"currently (?:enrolled|pursuing)|pursuit of.{0,65}\bdegree|"
-                         r"graduation date|years? of (?:professional |work )?experience)\b", re.I)
+                         r"currently (?:enrolled|pursuing)|pursuit of.{0,65}\bdegree|graduation date)\b", re.I)
+EXPERIENCE_DURATION = re.compile(r"\byears? of (?:professional |work )?experience\b", re.I)
 DELIVERY_VERB = re.compile(r"\b(?:built|designed|shipped|launched|implemented|led|developed|tested|"
                            r"deployed|automated|prototyped|owned|maintained|contributed|integrated|reviewed)\b", re.I)
 HANDS_ON = re.compile(r"\b(?:build|design|develop|ship|deploy|maintain|operate|own|implement|lead|deliver)\b", re.I)
@@ -116,7 +116,7 @@ def requirement_spans(job):
             priority = heading_priority
             if re.search(r"\b(?:preferred|nice to have|bonus|a plus)\b", quote, re.I):
                 priority = "Preferred"
-            elif re.search(r"\b(?:must|required|minimum|at least)\b", quote, re.I) or ELIGIBILITY.search(quote):
+            elif re.search(r"\b(?:must|required|minimum|at least)\b", quote, re.I) or ELIGIBILITY.search(quote) or EXPERIENCE_DURATION.search(quote):
                 priority = "Must-have"
             elif not priority and skill_tags(quote):
                 priority = "Duty" if re.match(r"^(?:build|create|design|develop|lead|maintain|ship|test)\b", quote, re.I) else "Must-have"
@@ -153,7 +153,8 @@ def match_job(job, records):
         tags = skill_tags(quote)
         requirement_words = match_words(quote)
         direct, related = [], []
-        if not ELIGIBILITY.search(quote):
+        eligibility_only = bool(ELIGIBILITY.search(quote) or (not tags and EXPERIENCE_DURATION.search(quote)))
+        if not eligibility_only:
             for key, note in descriptions.items():
                 exact = tags.keys() & skills[key].keys()
                 shared = len(requirement_words & words[key])
@@ -181,7 +182,7 @@ def match_job(job, records):
             "status": "direct" if covered else "adjacent" if hits else "gap",
             "evidenceIds": selected_ids,
         }
-        if ELIGIBILITY.search(quote):
+        if eligibility_only:
             entry["review"] = "Confirm eligibility yourself. The app does not infer it from career notes."
         elif tags and not covered:
             missing = {name: family for name, family in tags.items() if name not in direct_tags}
@@ -198,6 +199,8 @@ def match_job(job, records):
                 entry["review"] = "Use the related work shown below. Leave these unverified terms out: " + ", ".join(missing) + "."
             else:
                 entry["review"] = "The notes do not demonstrate: " + ", ".join(missing) + "."
+        elif EXPERIENCE_DURATION.search(quote):
+            entry["review"] = "The notes show relevant work. Review the dates before making a claim about duration."
         brief.append(entry)
     job_words = match_words(job)
     for key, note in descriptions.items():
