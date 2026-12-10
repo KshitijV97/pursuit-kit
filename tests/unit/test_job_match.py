@@ -6,6 +6,14 @@ from tests.fixtures import sourced
 
 
 class JobMatchTests(unittest.TestCase):
+    def test_google_cloud_is_transferable_to_azure_without_claiming_azure(self):
+        note, = evidence("# Work\n## Engineer\n- Built deployment automation for services on Google Cloud.")
+        brief, _ = match_job("Requirements:\n- Experience deploying production services on Azure.", [note])
+        self.assertEqual(brief[0]["status"], "adjacent")
+        self.assertIn("Transferable cloud experience: Google Cloud", brief[0]["review"])
+        with self.assertRaises(DraftEvidenceError):
+            validate_draft({"bullets": [sourced(note, "Built deployment automation for services on Azure.")]}, [note])
+
     def test_matches_exact_technology_and_distinguishes_related_work_and_eligibility(self):
         notes = evidence("# Work\n## Engineer — 2023\n- Built Python services and deployed them on Google Cloud.\n"
                          "- Automated unit tests for deployment.\n"

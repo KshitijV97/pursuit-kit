@@ -13,6 +13,7 @@ The tests use synthetic profiles and job posts. They simulate OpenCode Go and ex
 | AC07 | Export a real PDF up to two Letter pages, keep the approved content and its links, and block oversized output instead of cutting content. |
 | AC08 | Reuse relevant wording from approved History and owner-marked references. Reconstruct wrapped bullets, confirm their notes, retain verified bullets from a mixed response, and prevent approval or PDF export while proposals remain unresolved. |
 | AC09 | Preview quoted job requirements and direct, related, or missing evidence locally. Draft from the same match and link used notes to the relevant requirement. |
+| AC10 | Apply and retain requirement comments and actions, assemble Skills and Education directly from the career profile, and focus a plain-language error summary when drafting fails. |
 
 Change the criteria intentionally when the product requirements change. Fix the implementation when it regresses. A skipped or unstarted criterion reports **Not run**.
 

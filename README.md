@@ -19,7 +19,7 @@ On Windows, try `py -3 app.py` if `python3` is unavailable. The app opens at [ht
 1. **Connect your model.** In [OpenCode Console](https://opencode.ai/auth), create a personal API key under **Account → Personal API keys** in the workspace that has Go. If you choose restricted permissions, enable **Models → Request**. In Pursuit Kit, open **Settings** in the top bar, paste the key, and click **Save settings**. **Test Go key** checks access to the usage endpoint. Generating a draft also requires permission to request the selected model. [OpenCode key instructions](https://opencode.ai/docs/console/api/#personal-api-keys)
 2. **Save your career profile.** Open **Career profile** in the navbar. Add your name, contact line, links, work experience, projects, and education. Use a heading for each role or project and one fact per bullet. You can import text from an existing document, then correct and organize it before saving.
 3. **Start a draft.** On the main page, paste a job description, enter a public HTTPS posting, or upload a file. TXT, Markdown, CSV, DOCX, and text-based PDFs work. PDF imports need Poppler's `pdftotext` on your PATH (`brew install poppler` on macOS). If a posting requires sign-in or a PDF is scanned, paste the text.
-4. **Match the role and review the draft.** Click **Match requirements** to see direct evidence, related experience and gaps before using OpenCode Go. Click **Generate draft** when ready, compare each bullet with its source, and click **Approve resume** when it reads accurately. Open **Print / Save PDF** and choose **Save as PDF** in the browser. The preview fits up to two US Letter pages. Turn off browser headers and footers if they appear.
+4. **Match the role and review the draft.** Click **Match requirements** to see direct evidence, related experience and gaps before using OpenCode Go. Open any requirement to add a comment, prioritize it, or leave it out. Click **Generate with feedback** or **Generate draft** when ready. An existing draft offers **Apply feedback and regenerate**, which saves a new version in History. Compare each bullet with its source and click **Approve resume** when it reads accurately. Open **Print / Save PDF** and choose **Save as PDF** in the browser. The preview fits up to two US Letter pages.
 5. **Find it again.** **Resume history** on the main page holds your drafts. Approved resumes have a **Print / Save PDF** link. Your browser saves the exported PDF to the destination you choose.
 
 ## Reuse wording for the next job
@@ -32,6 +32,8 @@ On Windows, try `py -3 app.py` if `python3` is unavailable. The app opens at [ht
 ### What counts as marketable wording
 
 Pursuit Kit leads with relevant work and uses language an engineering hiring manager can understand. A strong bullet names what you did, what system or problem you worked on, and a result when the notes support it. The job description informs which facts to highlight. Keep genuine technical keywords, and use ownership verbs and numbers only when the career note supports them. For example, “Tuned SQL queries and added covering indexes to reduce I/O” tells the reader more than “Responsible for cutting-edge database optimization.”
+
+Degrees, dates, coursework, and skills come directly from the applicable profile notes. Google Cloud work can demonstrate cloud skills that transfer to an Azure role. The draft describes the platform and work you actually used.
 
 ## Career notes example
 

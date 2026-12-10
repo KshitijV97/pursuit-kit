@@ -8,7 +8,8 @@ Pursuit Kit keeps your career notes, approved resumes, and drafts on your comput
 flowchart LR
     Job["Job posting"] --> Match["Match requirements locally"]
     Notes["Career profile"] --> Match
-    Match --> Plan["Rank career notes"]
+    Match --> Feedback["Comments and draft actions"]
+    Feedback --> Plan["Rank career notes"]
     Approved["Approved resumes and safe list"] --> Plan
     Plan --> Model["OpenCode Go writes additional bullets"]
     Plan --> Reuse["Keep eligible approved wording"]
@@ -16,7 +17,7 @@ flowchart LR
     Reuse --> Draft
 ```
 
-**Match requirements** shows the job brief before drafting and needs no model call. **Generate draft** repeats the match against current notes. It sends the job, the requirement map, a shortlist of eligible notes, and optional style statistics to OpenCode Go. Existing approved wording stays local. Reserved evidence IDs tell the model what is already covered. If those bullets cover all eligible notes, drafting skips the model call.
+**Match requirements** shows the job brief before drafting and needs no model call. Comments are tied to the exact requirement. Prioritizing moves supporting notes earlier in the draft plan. Omitting removes notes used only for that requirement. **Generate draft** repeats the match against current notes. It sends the job, requirement feedback, a shortlist of eligible notes, and optional style statistics to OpenCode Go. Existing approved wording stays local. Reserved evidence IDs tell the model what is already covered. Drafting can skip the model when approved bullets already cover the evidence and there is no feedback to apply.
 
 Safe-list resumes can provide wording when it matches a unique current note or when you confirm the source. The app joins wrapped import lines before matching. A confirmation survives a note moving to another line. Changed or ambiguous notes require confirmation again.
 
@@ -31,7 +32,7 @@ flowchart TD
     Related -->|No| Gap["No evidence found"]
 ```
 
-The preview groups quoted requirements into must-haves, duties, and preferred qualifications. Expand a match to read the career notes that support it. For example, Python deployment work can be relevant to a Rust role, but the draft can claim only the work you actually did. The app leaves unsupported requirements visible separately and asks you to check eligibility yourself. Matches are suggestions based on the local terms and notes.
+The preview groups quoted requirements into must-haves, duties, and preferred qualifications. Expand a match to read the career notes that support it. Google Cloud experience can support an Azure requirement as related evidence. The draft emphasizes the actual cloud deployment and tools. The app separately flags eligibility for your review. Matches are suggestions based on the local terms and notes.
 
 ## 3. Review and export
 
@@ -48,6 +49,6 @@ stateDiagram-v2
     Approved --> PDF: print or save from browser
 ```
 
-The app checks each proposed bullet's citation, recognized technologies, numbers and what they count, links, and common wording problems. It flags clear mismatches in ownership. If one proposal fails, the saved draft keeps the bullets that passed, and approval waits until you resolve or discard the unresolved proposals. You can correct the career notes and create a new draft at any point. Read each retained bullet against what you actually did. A matching source cannot settle every nuance of attribution.
+The app checks each proposed bullet's citation, recognized technologies, numbers and what they count, links, and common wording problems. It flags clear mismatches in ownership. Education and Skills are assembled from their source notes, so the model does not have to cite a degree heading and coursework as one quote or combine unrelated skill lists. If a proposal fails, a summary receives focus at the top and links to the details. The draft keeps the bullets that passed. Resolve or discard the flagged proposals before approving.
 
 Experience is ordered by date. Approved project titles and links carry through to the one- or two-page PDF. For student postings, the app preserves the newest eligible postsecondary entry from the profile.

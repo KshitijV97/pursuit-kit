@@ -168,7 +168,7 @@ class TestGo(unittest.TestCase):
         opener = build.return_value
         opener.open.side_effect = HTTPError(ENDPOINT, 403, "Forbidden", {},
                                              io.BytesIO(b'{"error":{"message":"private upstream text"}}'))
-        with self.assertRaisesRegex(UserError, "HTTP 403.*Test Go key"):
+        with self.assertRaisesRegex(UserError, "denied permission to generate.*Models"):
             generate_go("fixture-key", MODEL, JOB, [], "", "Software Engineering")
 
     @patch("app.build_opener")
@@ -384,10 +384,11 @@ class GoSafetyTests(unittest.TestCase):
         self.assertEqual(app.go_headers("fixture"), {"Authorization": "Bearer fixture", "User-Agent": "PursuitKit/1.0"})
 
     def test_go_errors_explain_authentication_and_limits_without_showing_response_content(self):
-        for status, explanation in ((401, "rejected this key"), (429, "usage limit"), (503, "HTTP 503")):
+        for status, explanation in ((401, "rejected this key"), (429, "usage allowance"), (503, "temporarily unavailable")):
             error = HTTPError(app.ENDPOINT, status, "error", {}, io.BytesIO(b'{"error":"raw private output"}'))
             message = str(app.go_error(error))
             self.assertIn(explanation, message)
+            self.assertNotIn(str(status), message)
             self.assertNotIn("raw private output", message)
 
     def test_reference_style_returns_structure_only_and_never_copies_reference_claims(self):

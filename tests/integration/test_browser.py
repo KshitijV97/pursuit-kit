@@ -2,12 +2,12 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
-from app import Library, new_server
+from app import Library, UserError, new_server
 from tests.fixtures import JOB, sourced
 
 
@@ -26,6 +26,7 @@ class BrowserAcceptance(unittest.TestCase):
         self.calls = []
         self.page_errors = []
         self.proposal = "Built a Python scheduler for 3 services."
+        self.model_gate = None
         self.checked_key = []
         checker = patch("app.check_go_key", side_effect=self.fake_key_check)
         checker.start()
@@ -44,8 +45,12 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.set_default_timeout(5000)
         self.page.on("pageerror", lambda error: self.page_errors.append(str(error)))
 
-    def fake_model(self, key, model, job, records, reference, role, reused=(), brief=()):
-        self.calls.append({"key": key, "job": job, "reference": reference, "role": role})
+    def fake_model(self, key, model, job, records, reference, role, reused=(), brief=(), local_sections=()):
+        self.calls.append({"key": key, "job": job, "reference": reference, "role": role, "brief": brief})
+        if self.model_gate is not None:
+            self.model_gate.wait(10)
+        if isinstance(self.proposal, UserError):
+            raise self.proposal
         scheduler = next(record for record in records if "Built a scheduler" in record["evidence"])
         return {"bullets": [sourced(scheduler, self.proposal)]}, {"prompt_tokens": 40, "completion_tokens": 12}
 
@@ -120,11 +125,35 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.locator("#job-requirement-R1").get_by_role("link")).to_have_attribute(
             "href", "/profile?line=3#career")
         self.assertEqual(self.calls, [])
+        self.page.get_by_label("Comment for R1").fill("Focus on reliability.")
+        self.page.get_by_label("Draft action for R1").select_option("prioritize")
         self.page.get_by_role("button", name="Generate draft").click()
         expect(self.page.get_by_role("heading", name="Review resume")).to_be_visible()
         expect(self.page.get_by_role("link", name="R1 · Must-have")).to_be_visible()
         self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.calls[0]["brief"][0]["comment"], "Focus on reliability.")
+        expect(self.page.get_by_label("Comment for R1")).to_have_value("Focus on reliability.")
+        self.page.get_by_label("Comment for R1").fill("Mention the scheduler.")
+        self.page.get_by_role("button", name="Apply feedback and regenerate").click()
+        expect(self.page.get_by_text("Draft ready for review.", exact=True)).to_be_visible()
+        self.assertEqual(self.calls[-1]["brief"][0]["comment"], "Mention the scheduler.")
         self.assertEqual(self.page_errors, [])
+
+    def test_generation_errors_focus_the_top_and_explain_what_to_do(self):
+        self.save_profile_and_key()
+        self.model_gate = Event()
+        self.addCleanup(self.model_gate.set)
+        self.proposal = UserError("OpenCode Go is limiting requests. Open Settings → Test Go key to check your usage allowance. Wait for the limit to reset before trying again.")
+        self.page.get_by_label("Job description", exact=True).fill(JOB)
+        self.page.get_by_role("button", name="Generate draft").click()
+        expect(self.page.get_by_text("Drafting and checking evidence", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("button", name="Generating draft…")).to_be_disabled()
+        self.model_gate.set()
+        alert = self.page.get_by_role("alert")
+        expect(alert).to_be_focused()
+        expect(alert).to_contain_text("Wait for the limit to reset")
+        expect(alert).not_to_contain_text("429")
+        expect(self.page.get_by_role("button", name="Generate draft")).to_be_enabled()
 
     def test_reuses_approved_history_and_the_safe_list_in_a_new_printable_resume(self):
         self.save_profile_and_key()
@@ -229,6 +258,9 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.get_by_label("Job description", exact=True).fill(JOB)
         self.page.get_by_role("button", name="Generate draft").click()
         expect(self.page.get_by_text("Missing from the cited note: 4.")).to_be_visible()
+        expect(self.page.get_by_role("alert")).to_be_focused()
+        self.page.get_by_role("link", name="Review bullet 1").click()
+        expect(self.page.locator("#proposal-1")).to_be_focused()
         with self.page.expect_popup() as info:
             self.page.get_by_role("link", name="Edit this note", exact=False).click()
         editor = info.value

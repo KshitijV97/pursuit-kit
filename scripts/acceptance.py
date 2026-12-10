@@ -45,6 +45,11 @@ CRITERIA = {
         API + "test_job_match_precedes_drafting_and_keeps_gaps_separate_from_claims",
         BROWSER + "test_matches_job_requirements_before_drafting_and_links_held_evidence",
     ]),
+    "AC10": ("Apply requirement feedback, reconcile profile facts, and surface clear errors", [
+        API + "test_reconciles_separate_skills_and_education_notes_without_model_citations",
+        API + "test_requirement_comments_and_actions_persist_and_change_what_the_model_sees",
+        BROWSER + "test_generation_errors_focus_the_top_and_explain_what_to_do",
+    ]),
 }
 SANITY = (
     CRITERIA["AC01"][1][0],
@@ -52,6 +57,7 @@ SANITY = (
     CRITERIA["AC04"][1][0],
     CRITERIA["AC08"][1][-1],
     CRITERIA["AC09"][1][-1],
+    CRITERIA["AC10"][1][-1],
 )
 
 

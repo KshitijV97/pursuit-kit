@@ -184,7 +184,20 @@ def match_job(job, records):
         if ELIGIBILITY.search(quote):
             entry["review"] = "Confirm eligibility yourself. The app does not infer it from career notes."
         elif tags and not covered:
-            entry["review"] = "The notes do not demonstrate: " + ", ".join(name for name in tags if name not in direct_tags) + "."
+            missing = {name: family for name, family in tags.items() if name not in direct_tags}
+            transferable_cloud = [
+                name for name in ("Google Cloud", "AWS", "Azure")
+                if name not in tags and any(name in skills[key] for key in selected_ids)
+            ]
+            if set(missing) <= {"Google Cloud", "AWS", "Azure"} and transferable_cloud:
+                entry["review"] = (
+                    "Transferable cloud experience: " + ", ".join(transferable_cloud)
+                    + ". Highlight the cloud work you did and the skills that carry over."
+                )
+            elif hits:
+                entry["review"] = "Use the related work shown below. Leave these unverified terms out: " + ", ".join(missing) + "."
+            else:
+                entry["review"] = "The notes do not demonstrate: " + ", ".join(missing) + "."
         brief.append(entry)
     job_words = match_words(job)
     for key, note in descriptions.items():
