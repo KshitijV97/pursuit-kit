@@ -55,6 +55,23 @@
       </details>
     </section>
 
+    <dialog id="safe-evidence" aria-labelledby="safe-evidence-title">
+      <h2 id="safe-evidence-title">Confirm safe-list evidence</h2>
+      <p>Choose a bullet and the career note that supports it. Edit the wording if it overstates what you did or uses unclear language.</p>
+      <form id="safe-evidence-form">
+        <label>Imported bullet <select id="safe-bullet" required></select></label>
+        <label>Wording to reuse <textarea id="safe-wording" rows="4" maxlength="280" required></textarea></label>
+        <label>Career note <select id="safe-source" required></select></label>
+        <p id="safe-note" class="muted"></p>
+        <label class="check-option"><input id="safe-confirm" type="checkbox" required> I confirm this note supports the wording, including my role and results.</label>
+        <div class="actions">
+          <button>Confirm evidence</button>
+          <button type="button" id="close-safe-evidence" class="secondary">Close</button>
+        </div>
+        <p id="safe-result" role="status"></p>
+      </form>
+    </dialog>
+
     <section id="history" class="panel">
       <h2>Resume history</h2>
       <ul id="history-list" class="records"></ul>

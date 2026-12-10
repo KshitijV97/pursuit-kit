@@ -16,6 +16,61 @@ from tests.fixtures import JOB, OUTPUT, PROFILE, file_data, sourced
 
 
 class TestEvidence(unittest.TestCase):
+    def test_wrapped_pdf_bullets_survive_section_headers_and_keep_their_wording(self):
+        raw = ("EXPERIENCE\n▪ Built an event-driven scheduler for a\n"
+               "  payment platform, including automated tests.\n"
+               "PROJECTS\n• Built a dashboard for failed\n  releases.\n"
+               "EDUCATION\nExample University\n")
+        self.assertEqual(list(app.resume_bullet_options(raw).values()), [
+            "Built an event-driven scheduler for a payment platform, including automated tests.",
+            "Built a dashboard for failed releases.",
+        ])
+
+    def test_wording_gate_preserves_valid_i_o_and_reports_vague_or_first_person_claims(self):
+        record, = evidence("# Work\n## Engineer\n- Reduced I/O by using covering indexes.")
+        good = sourced(record, "Reduced I/O by using covering indexes.")
+        bad = sourced(record, "I was responsible for cutting-edge SQL optimization.")
+        with self.assertRaises(DraftEvidenceError) as raised:
+            validate_draft({"bullets": [good, bad]}, [record])
+        self.assertEqual([bullet["text"] for bullet in raised.exception.valid], [good["text"]])
+        self.assertEqual(raised.exception.issues[0]["kind"], "language")
+        flagged, = evidence("# Work\n## Engineer\n- Used a paid provider. **[CONFIRM]** cost.")
+        self.assertFalse(app.draft_eligible(flagged))
+
+    def test_student_posting_preserves_the_latest_degree_with_a_full_bullet_budget(self):
+        records = evidence(
+            "# Education\n## Bachelor of Engineering — 2017 – 2021\n- Graduated with distinction.\n"
+            "## Master of Engineering — 2025 – 2027 (expected)\n- Coursework in distributed systems."
+        )
+        work, = evidence("# Work\n## Engineer\n- Built the billing platform.")
+        full = [{"section": "Experience", "text": f"Accomplishment {i}", "source": work} for i in range(16)]
+        actual = app.complete_core_sections(full, [work, *records], "Software Engineer Intern")
+        self.assertEqual(len(actual), 16)
+        self.assertEqual(actual[-1]["source"], records[-1])
+        self.assertTrue(actual[-1]["from_profile"])
+
+    def test_safe_list_confirmation_survives_a_line_move_but_expires_after_a_note_edit(self):
+        career = "# Work\n## Engineer\n- Built a Python service for invoice validation."
+        original, = evidence(career)
+        imported = "▪ Built a Python invoice validation service."
+        key, = app.resume_bullet_options(imported)
+        reference = {"id": "example", "name": "Safe list", "content": imported, "confirmations": {
+            key: {"text": "Built a Python invoice validation service.", "source": original},
+        }}
+        for profile, count in (("\n" + career, 1), (career.replace("invoice", "transaction"), 0)):
+            with self.subTest(count=count):
+                kept, skipped = app.select_reusable_bullets(
+                    "Python invoice validation", "Software Engineering", evidence(profile), [], "", [reference],
+                )
+                self.assertEqual(len(kept), count)
+                self.assertEqual(skipped, 1 - count)
+
+    def test_surplus_model_proposals_do_not_discard_valid_bullets(self):
+        records = evidence(PROFILE["career"])
+        valid = sourced(records[0], "Built a Python scheduler for 3 services.")
+        extra = sourced(records[0], "Invented a Python scheduler for 200 services.")
+        self.assertEqual(len(validate_draft({"bullets": [valid] * 16 + [extra]}, records)), 1)
+
     def test_template_has_no_evidence_and_real_notes_do(self):
         self.assertEqual(evidence(CAREER_TEMPLATE), [])
         self.assertEqual(evidence(PROFILE["career"])[0]["heading"], "Engineer at Example")
@@ -104,6 +159,9 @@ class TestGo(unittest.TestCase):
         self.assertEqual(draft, OUTPUT)
         self.assertEqual(seen[0].full_url, ENDPOINT)
         self.assertNotIn(b"fixture-key", seen[0].data)
+        prompt = json.loads(seen[0].data)["messages"][0]["content"]
+        self.assertIn("marketable for this specific role within the limits of the recorded evidence", prompt)
+        self.assertIn("Use the posting's terminology only where", prompt)
 
     @patch("app.build_opener")
     def test_inference_denial_is_not_mistaken_for_an_entitlement_error(self, build):

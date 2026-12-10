@@ -12,6 +12,7 @@ flowchart LR
     D --> E
     F["Optional reference style statistics"] --> E
     H["Approved History and owner-marked safe list"] --> I["Match relevant wording to current notes locally"]
+    M["Join imported bullet lines and confirm wording against a note"] --> I
     B --> I
     D --> I
     I --> J["Keep matching bullets verbatim"]
@@ -23,7 +24,7 @@ flowchart LR
 
 Each note keeps its role or project heading and a source ID. The app sends the eligible notes, job text, and role focus to OpenCode Go. An optional reference contributes section suggestions and bullet-length statistics. The model returns proposed bullets, the source ID for each one, and a verbatim excerpt from its cited note.
 
-When reuse is enabled, the app scores up to six eligible bullets by shared job terms. A prior bullet's category, heading, and note text must resolve to one current evidence record, even if its line number changed. Safe-list lines must match a unique current note or a previously approved bullet with current evidence. The app sends reserved evidence IDs so the model can write other bullets. It skips the model entirely if reused bullets already represent all eligible evidence. Safe-list text stays local. A reference selected for style contributes only statistics.
+When reuse is enabled, the app scores up to six eligible bullets by shared job terms. It reconstructs wrapped imported bullets. The owner can confirm an imported or edited bullet against a specific career note. A confirmation stores the wording and the note's category, heading, and text. It survives a line move, and an edit or ambiguous match requires confirmation again. An exact match to a unique current note or grounded approved bullet can still be reused automatically. The app sends reserved evidence IDs so the model can write other bullets. It skips the model entirely if reused bullets already represent all eligible evidence. Safe-list text stays local. A reference selected for style contributes only statistics.
 
 ## 2. Verify and assemble the draft
 
@@ -33,10 +34,15 @@ flowchart TD
     B -- "No" --> C["Report an unmatched citation"]
     B -- "Yes" --> D{"Do the numbers and links match?"}
     D -- "No" --> E["Show the evidence problem"]
-    D -- "Yes" --> F["Assemble and save a reviewable draft"]
+    D -- "Yes" --> W{"Does the wording pass the language checks?"}
+    W -- "No" --> E
+    W -- "Yes" --> F["Save verified bullets for review"]
+    E --> P["Approval waits for the owner to discard unresolved proposals or create a corrected draft"]
 ```
 
 If the returned ID is wrong, the app can recover only when the excerpt matches one unique note. Unsupported numbers are shown beside the cited note so you can check the original. The app keeps the wording of reused bullets when a new bullet cites the same record. If Experience or Projects are underrepresented, the app adds selected notes verbatim for review. It sorts Experience by date and attaches the saved titles and links for projects included in the draft. An approved source resume stays intact, and the new draft starts unapproved.
+
+The generation prompt always asks for role-specific, marketable wording grounded in the career notes. It asks for concrete actions and results and for internal jargon to be translated into recognizable engineering terms. Notes marked for confirmation or verification are excluded. The app rejects first-person and common vague or inflated phrasing. For internship, co-op, or student postings, it keeps the newest eligible postsecondary entry even when a generated education proposal fails. Human review still determines whether qualitative wording accurately describes the owner's role and results.
 
 ## 3. Review and export
 

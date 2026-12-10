@@ -167,6 +167,43 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.get_by_role("button", name="Remove Example Style").click()
         expect(self.page.get_by_text("No references saved yet.")).to_be_visible()
 
+    def test_confirms_wrapped_wording_and_keeps_verified_bullets_after_a_mixed_result(self):
+        self.save_profile_and_key()
+        self.page.get_by_text("Add a reference", exact=True).click()
+        self.page.get_by_label("Reference name").fill("Approved example")
+        self.page.get_by_label("Paste reference text").fill(
+            "EXPERIENCE\n▪ Built a Python scheduler that runs\n  across 3 services.\nEDUCATION"
+        )
+        self.page.get_by_label("Add this resume to my safe list").check()
+        self.page.get_by_role("button", name="Save reference").click()
+        self.page.get_by_role("button", name="Confirm evidence for Approved example").click()
+        review = self.page.get_by_role("dialog", name="Confirm evidence for Approved example")
+        expect(review.get_by_label("Wording to reuse")).to_have_value("Built a Python scheduler that runs across 3 services.")
+        review.get_by_label("Career note").select_option(index=1)
+        expect(review.locator("#safe-note")).to_contain_text("Built a scheduler for 3 services using Python.")
+        review.get_by_label("I confirm this note supports", exact=False).check()
+        review.get_by_role("button", name="Confirm evidence", exact=True).click()
+        expect(review.get_by_text("Confirmed. The wording is available for future drafts.")).to_be_visible()
+        review.get_by_role("button", name="Close").click()
+        self.proposal = "Built a Python scheduler for 47 services."
+        self.page.get_by_label("Use my safe list").check()
+        self.page.get_by_label("Job description", exact=True).fill(JOB)
+        self.page.get_by_role("button", name="Generate draft").click()
+        expect(self.page.get_by_text("Missing from the cited note: 47.")).to_be_visible()
+        expect(self.page.get_by_text("Built a Python scheduler that runs across 3 services.", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("button", name="Approve resume")).to_be_disabled()
+        self.page.reload()
+        self.page.get_by_role("button", name="Open Use job description").click()
+        expect(self.page.get_by_role("button", name="Approve resume")).to_be_disabled()
+        self.page.get_by_role("button", name="Discard proposal 1").click()
+        self.page.get_by_role("button", name="Approve resume").click()
+        with self.page.expect_popup() as info:
+            self.page.get_by_role("link", name="Open printable resume").click()
+        expect(info.value.get_by_text("Built a Python scheduler that runs across 3 services.", exact=True)).to_be_visible()
+        expect(info.value.get_by_text("47 services", exact=False)).to_have_count(0)
+        self.assertTrue(info.value.pdf(prefer_css_page_size=True).startswith(b"%PDF-"))
+        self.assertEqual(self.page_errors, [])
+
     def test_missing_number_opens_the_exact_profile_note_and_a_verified_edit_allows_a_retry(self):
         self.save_profile_and_key()
         self.proposal = "Built a Python scheduler for 4 services."

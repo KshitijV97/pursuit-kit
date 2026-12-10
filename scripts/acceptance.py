@@ -39,12 +39,14 @@ CRITERIA = {
         API + "test_unrelated_jobs_and_changed_notes_do_not_reuse_history",
         API + "test_safe_list_uses_only_marked_references_and_identifies_skipped_wording",
         BROWSER + "test_reuses_approved_history_and_the_safe_list_in_a_new_printable_resume",
+        BROWSER + "test_confirms_wrapped_wording_and_keeps_verified_bullets_after_a_mixed_result",
     ]),
 }
 SANITY = (
     CRITERIA["AC01"][1][0],
     CRITERIA["AC03"][1][0],
     CRITERIA["AC04"][1][0],
+    CRITERIA["AC08"][1][-1],
 )
 
 

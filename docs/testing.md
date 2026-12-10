@@ -11,7 +11,7 @@ The tests use synthetic profiles and job posts. They simulate OpenCode Go and ex
 | AC05 | Preserve history when editing the profile. Require confirmation before losing a major section and refuse a stale editor save. |
 | AC06 | Keep Career profile on its own page and Settings in a dialog. Protect local requests, test the saved key without exposing it, and keep it out of app responses. |
 | AC07 | Export a real PDF up to two Letter pages, keep the approved content and its links, and block oversized output instead of cutting content. |
-| AC08 | Reuse relevant wording from approved History and owner-marked references, verify current evidence, and still review and approve the new resume before PDF export. |
+| AC08 | Reuse relevant wording from approved History and owner-marked references. Reconstruct wrapped bullets, confirm their notes, retain verified bullets from a mixed response, and prevent approval or PDF export while proposals remain unresolved. |
 
 Change the criteria intentionally when the product requirements change. Fix the implementation when it regresses. A skipped or unstarted criterion reports **Not run**.
 
