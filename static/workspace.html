@@ -20,8 +20,17 @@
         <select name="reuseHistory" id="reuse-history"><option value="">Start from career notes</option></select>
         <label class="check-option"><input name="reuseSafeList" id="reuse-safe-list" type="checkbox" aria-describedby="reuse-help" disabled> Use my safe list</label>
         <small id="reuse-help">Reuse wording from the resumes marked safe below when it matches current career evidence.</small>
-        <button id="generate">Generate draft</button>
+        <div class="actions">
+          <button id="match-job" type="button" class="secondary">Match requirements</button>
+          <button id="generate">Generate draft</button>
+        </div>
       </form>
+    </section>
+
+    <section id="job-match" class="panel" hidden tabindex="-1" aria-labelledby="job-match-title">
+      <h2 id="job-match-title">Job requirements and evidence</h2>
+      <p id="job-match-summary"></p>
+      <div id="job-match-items"></div>
     </section>
 
     <section id="evidence-issues" class="panel" hidden tabindex="-1" aria-labelledby="evidence-issues-title">

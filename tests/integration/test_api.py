@@ -17,9 +17,10 @@ class TestWorkflow(unittest.TestCase):
         self.fetch_calls = []
         self.output = OUTPUT
 
-        def writer(key, model, job, career, reference, role, reused=()):
+        def writer(key, model, job, career, reference, role, reused=(), brief=()):
             self.model_calls.append((key, model, job, career, reference, role))
             self.reused_by_model = reused
+            self.brief_by_model = brief
             return self.output, {"prompt_tokens": 40, "completion_tokens": 12}
 
         def fetch(url):
@@ -119,6 +120,23 @@ class TestWorkflow(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/profile", fixed)[0], 200)
         self.output = {"bullets": [sourced(evidence(fixed["career"])[0], bullet["text"]) for bullet in self.output["bullets"]]}
         self.assertEqual(self.request("POST", "/api/generate", job)[0], 200)
+
+    def test_job_match_precedes_drafting_and_keeps_gaps_separate_from_claims(self):
+        self.setup_profile()
+        job = {"job": "Required qualifications:\n- Experience with Python services.\n"
+                      "- Experience writing Rust services.", "role": "Software Engineering"}
+        status, preview = self.request("POST", "/api/job-match", job)
+        self.assertEqual(status, 200, preview)
+        self.assertEqual(self.model_calls, [])
+        self.assertEqual([item["status"] for item in preview["requirements"]], ["direct", "adjacent"])
+        self.assertIn("Rust", preview["requirements"][1]["review"])
+        status, run = self.request("POST", "/api/generate", job)
+        self.assertEqual(status, 200, run)
+        self.assertEqual(run["requirements"], preview["requirements"])
+        self.assertEqual(len(self.model_calls), 1)
+        self.assertEqual(self.brief_by_model[0]["evidenceIds"], [run["bullets"][0]["source"]["id"]])
+        self.assertIn("R1", run["bullets"][0]["requirementIds"])
+        self.assertNotIn("Rust", run["bullets"][0]["text"])
 
     def test_education_only_output_cannot_drop_work_or_projects_from_saved_profile(self):
         career = PROFILE["career"] + (

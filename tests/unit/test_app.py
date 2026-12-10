@@ -27,7 +27,7 @@ class TestEvidence(unittest.TestCase):
         ])
 
     def test_wording_gate_preserves_valid_i_o_and_reports_vague_or_first_person_claims(self):
-        record, = evidence("# Work\n## Engineer\n- Reduced I/O by using covering indexes.")
+        record, = evidence("# Work\n## Engineer\n- Reduced SQL I/O by using covering indexes.")
         good = sourced(record, "Reduced I/O by using covering indexes.")
         bad = sourced(record, "I was responsible for cutting-edge SQL optimization.")
         with self.assertRaises(DraftEvidenceError) as raised:

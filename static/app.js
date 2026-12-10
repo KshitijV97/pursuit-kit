@@ -13,6 +13,7 @@ let activeRun;
 let profileDirty = false;
 let profileRevision;
 let safeReview;
+let jobInputRevision = 0;
 
 function message(text, isError = false) {
   notice.textContent = text;
@@ -59,7 +60,7 @@ function action(form, handler) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!token) return;
-    const button = form.querySelector("button");
+    const button = event.submitter || form.querySelector("button");
     button.disabled = true;
     try {
       await handler(new FormData(form));
@@ -339,6 +340,7 @@ function showRun(run, focus = true) {
   const review = select("review");
   review.hidden = false;
   select("review-label").textContent = run.label;
+  showJobMatch(run.requirements);
   const reuseSummary = select("reuse-summary");
   reuseSummary.hidden = !run.reuse;
   if (run.reuse) {
@@ -371,6 +373,15 @@ function showRun(run, focus = true) {
       const origin = bullet.reused.kind === "history" ? "Approved resume" : "Safe-list resume";
       generated.append(node("p", `Reused from ${origin.toLowerCase()}: ${bullet.reused.label}`, "muted"));
     }
+    for (const id of bullet.requirementIds || []) {
+      const requirement = run.requirements.find((item) => item.id === id);
+      if (requirement) {
+        const link = node("a", `${id} · ${requirement.priority}`, "project-link");
+        link.href = "#job-requirement-" + id;
+        link.title = requirement.quote;
+        generated.append(link);
+      }
+    }
     const cited = node("div");
     cited.append(node("h3", "Career evidence"), node("p", bullet.source.heading), node("p", bullet.source.evidence));
     row.append(generated, cited);
@@ -384,6 +395,63 @@ function showRun(run, focus = true) {
   if (run.issues?.length) showEvidenceIssues(run.issues, run);
   else if (focus) review.focus();
 }
+
+function showJobMatch(requirements, focus = false) {
+  const panel = select("job-match");
+  panel.hidden = !requirements;
+  if (!requirements) return;
+  const list = select("job-match-items");
+  list.replaceChildren();
+  select("job-match-summary").textContent = requirements.length
+    ? "These matches come from your saved career notes. Check direct matches, use related experience accurately, and leave gaps out of the resume."
+    : "No distinct requirements were found. Paste the role’s duties and qualifications for a clearer match.";
+  const status = { direct: "Direct evidence", adjacent: "Related evidence", gap: "No evidence found" };
+  for (const item of requirements) {
+    const row = node("details");
+    row.id = "job-requirement-" + item.id;
+    row.append(node("summary", `${item.id} · ${item.priority} · ${status[item.status]} · ${item.quote}`));
+    if (item.review) row.append(node("p", item.review));
+    for (const note of item.notes) {
+      const link = node("a", note.heading || `Career note at line ${note.line}`);
+      link.href = "/profile?line=" + encodeURIComponent(note.line) + "#career";
+      link.target = "_blank";
+      link.rel = "noopener";
+      const line = node("p");
+      line.append(link, document.createTextNode(" · " + note.text));
+      row.append(line);
+    }
+    list.append(row);
+  }
+  if (focus) panel.focus();
+}
+
+select("match-job")?.addEventListener("click", async (event) => {
+  if (!token || !jobForm.reportValidity()) return;
+  const button = event.currentTarget;
+  const revision = jobInputRevision;
+  const form = new FormData(jobForm);
+  button.disabled = true;
+  try {
+    const { requirements } = await api("/api/job-match", {
+      job: form.get("job") || "", url: form.get("url") || "", file: await encode(form.get("file")),
+    });
+    if (revision === jobInputRevision) {
+      showJobMatch(requirements, true);
+      message("Job requirements matched. Review the evidence or generate a draft.");
+    }
+  } catch (error) {
+    message(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+jobForm?.addEventListener("input", (event) => {
+  if (event.target === source || ["job", "url", "file"].includes(event.target.name)) {
+    jobInputRevision += 1;
+    showJobMatch();
+  }
+});
 
 source?.addEventListener("change", () => {
   for (const id of ["paste", "link", "file"]) {

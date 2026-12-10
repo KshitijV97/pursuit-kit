@@ -44,9 +44,10 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.set_default_timeout(5000)
         self.page.on("pageerror", lambda error: self.page_errors.append(str(error)))
 
-    def fake_model(self, key, model, job, records, reference, role, reused=()):
+    def fake_model(self, key, model, job, records, reference, role, reused=(), brief=()):
         self.calls.append({"key": key, "job": job, "reference": reference, "role": role})
-        return {"bullets": [sourced(records[0], self.proposal)]}, {"prompt_tokens": 40, "completion_tokens": 12}
+        scheduler = next(record for record in records if "Built a scheduler" in record["evidence"])
+        return {"bullets": [sourced(scheduler, self.proposal)]}, {"prompt_tokens": 40, "completion_tokens": 12}
 
     def fake_key_check(self, key):
         self.checked_key.append(key)
@@ -105,6 +106,24 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertIn(b"https://releases.example.test", pdf)
         self.page.reload()
         expect(self.page.get_by_role("button", name="Open Example Platform")).to_be_visible()
+        self.assertEqual(self.page_errors, [])
+
+    def test_matches_job_requirements_before_drafting_and_links_held_evidence(self):
+        self.save_profile_and_key()
+        field = self.page.get_by_label("Job description", exact=True)
+        field.fill("Required qualifications:\n- Experience with Python services.\n- Experience with Snowflake.")
+        self.page.get_by_role("button", name="Match requirements").click()
+        expect(self.page.get_by_role("heading", name="Job requirements and evidence")).to_be_visible()
+        expect(self.page.get_by_text("R1 · Must-have · Direct evidence", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("R2 · Must-have · No evidence found", exact=False)).to_be_visible()
+        self.page.get_by_text("R1 · Must-have · Direct evidence", exact=False).click()
+        expect(self.page.locator("#job-requirement-R1").get_by_role("link")).to_have_attribute(
+            "href", "/profile?line=3#career")
+        self.assertEqual(self.calls, [])
+        self.page.get_by_role("button", name="Generate draft").click()
+        expect(self.page.get_by_role("heading", name="Review resume")).to_be_visible()
+        expect(self.page.get_by_role("link", name="R1 · Must-have")).to_be_visible()
+        self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.page_errors, [])
 
     def test_reuses_approved_history_and_the_safe_list_in_a_new_printable_resume(self):
