@@ -45,4 +45,11 @@ A repository workflow token cannot update a user-owned GitHub Project. Once, as 
 
 The publisher creates those draft cards and its own status field the first time, then updates the same cards with the verdict and a link to the last run. It does not change the board's workflow Status field. An unconfigured or unauthorized project write is reported as a failure in the publish job. The Actions summary remains available. A manual run on a feature branch reports in Actions without overwriting the status for `main`.
 
+If **Update the project from main** fails, check the operation and reason in its log:
+
+- **Token rejected.** Check the token has not expired or been revoked. Save a valid token under the repository Actions secret `MVP_PROJECT_TOKEN`, then start a new run.
+- **Project write scope required.** Use a classic token with the `project` scope. `read:project` alone cannot create or update cards.
+- **Project access denied or Project missing.** Confirm that the account that created the token can edit the personal Project. Check the username and number in the Project URL against the configured values.
+- **GraphQL operation rejected.** Record the operation name and link to the run when reporting the problem. The workflow leaves raw GitHub responses out of its logs.
+
 [GitHub's guide to automating Projects from Actions](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/automating-projects-using-actions)
