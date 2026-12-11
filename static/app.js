@@ -13,10 +13,41 @@ let activeRun;
 let profileDirty = false;
 let profileRevision;
 let safeReview;
+let jobInputRevision = 0;
+let visibleRequirements = [];
+let feedbackRun = null;
+let generating = false;
 
 function message(text, isError = false) {
+  if (isError) return showError("Something needs your attention", text);
   notice.textContent = text;
-  notice.classList.toggle("error", isError);
+}
+
+function showError(title, text, links = []) {
+  const panel = select("error-summary");
+  select("error-title").textContent = title;
+  select("error-message").textContent = text;
+  notice.textContent = "";
+  const list = select("error-links");
+  list.replaceChildren();
+  if (/settings/i.test(text) && !links.length) {
+    links = [{ id: "open-settings", label: "Open Settings" }];
+  }
+  for (const { id, label } of links) {
+    const row = node("li");
+    const link = node("a", label);
+    link.href = "#" + id;
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (id === "open-settings") openSettings();
+      else select(id)?.focus();
+    });
+    row.append(link);
+    list.append(row);
+  }
+  panel.hidden = false;
+  panel.focus();
+  panel.scrollIntoView({ block: "start" });
 }
 
 function node(tag, text, className) {
@@ -31,12 +62,14 @@ async function api(path, body) {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Pursuit-Token": token },
     body: JSON.stringify(body),
-  });
-  const result = await response.json();
-  if (!response.ok) {
-    const error = new Error(result.error || "The request failed.");
-    if (Array.isArray(result.issues)) error.issues = result.issues;
-    error.code = result.code;
+  }).catch(() => { throw new Error("Pursuit Kit could not be reached. Check that the local app is running, then try again."); });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) {
+    const error = new Error(result?.error || (response.status === 429
+      ? "Too many requests were made in a short time. Wait a moment, then try again."
+      : "Pursuit Kit could not complete the request. Try again, or restart the local app if the problem continues."));
+    if (Array.isArray(result?.issues)) error.issues = result.issues;
+    error.code = result?.code;
     throw error;
   }
   return result;
@@ -59,7 +92,7 @@ function action(form, handler) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!token) return;
-    const button = form.querySelector("button");
+    const button = event.submitter || form.querySelector("button");
     button.disabled = true;
     try {
       await handler(new FormData(form));
@@ -70,7 +103,6 @@ function action(form, handler) {
         settingsResult.textContent = error.message;
       } else {
         message(error.message, true);
-        notice.scrollIntoView({ block: "nearest" });
       }
     } finally {
       button.disabled = false;
@@ -280,13 +312,17 @@ function showEvidenceIssues(issues, run = null) {
     ? "The draft was not saved. If a missing number is accurate, add it with context to the cited note and save your profile. For an unverified number or an unmatched note, try generating again."
     : "The draft was not saved because none of the proposals passed review. Check the reason shown for each bullet, then generate again.";
   list.replaceChildren();
+  const links = [];
   for (const { kind, bullet, wording, missing, source, reason } of issues) {
     const row = node("article", "", "evidence-issue");
+    row.id = "proposal-" + bullet;
+    row.tabIndex = -1;
+    links.push({ id: row.id, label: bullet ? "Review bullet " + bullet : "Review generation issue" });
     const heading = source?.heading || source?.category || (kind === "citation" ? "Source not verified" : "Rewrite needed");
     row.append(node("h3", bullet ? "Bullet " + bullet + " · " + heading : "Additional writing unavailable"));
     if (wording) row.append(node("p", "Proposed bullet: " + wording));
     if (kind === "number") row.append(node("p", "Missing from the cited note: " + missing.join(", ") + "."));
-    if (kind === "citation") row.append(node("p", "The model did not provide a quote that identifies a single career note."));
+    if (kind === "citation") row.append(node("p", "The writer did not point to one identifiable career note. The fact may already be in your profile."));
     if (reason) row.append(node("p", reason));
     if (source) {
       const edit = node("a", "Edit this note (opens in a new tab)", "button secondary");
@@ -304,7 +340,7 @@ function showEvidenceIssues(issues, run = null) {
         try {
           const updated = await api("/api/runs/discard-proposal", { id: run.id, bullet });
           showRun(updated);
-          message(updated.issues.length ? "Proposal discarded." : "Unresolved proposals discarded. Review the remaining bullets.");
+          if (!updated.issues.length) message("Unresolved proposals discarded. Review the remaining bullets.");
         } catch (error) {
           message(error.message, true);
           discard.disabled = false;
@@ -316,8 +352,9 @@ function showEvidenceIssues(issues, run = null) {
   }
   select("review").hidden = !run;
   panel.hidden = false;
-  message("Review the draft evidence before generating again.", true);
-  panel.focus();
+  showError(run ? "Your draft is saved. Review the flagged proposals." : "The new draft could not be saved.",
+    run ? "The bullets that passed are available below. Flagged proposals are excluded until you review them."
+      : "Open a flagged proposal to see the exact note or wording that needs attention.", links);
 }
 
 function focusCareerNote() {
@@ -335,10 +372,16 @@ function focusCareerNote() {
 
 function showRun(run, focus = true) {
   select("evidence-issues").hidden = true;
+  select("error-summary").hidden = true;
   activeRun = run;
   const review = select("review");
   review.hidden = false;
   select("review-label").textContent = run.label;
+  showJobMatch(run.requirements, false, run);
+  const flagged = run.issues?.length || 0;
+  const count = run.bullets.length;
+  select("review-overview").textContent = `${count} ${count === 1 ? "bullet" : "bullets"} in this ${run.approved ? "approved resume" : "draft"}`
+    + (flagged ? ` · ${flagged} ${flagged === 1 ? "proposal needs" : "proposals need"} attention` : "");
   const reuseSummary = select("reuse-summary");
   reuseSummary.hidden = !run.reuse;
   if (run.reuse) {
@@ -371,6 +414,15 @@ function showRun(run, focus = true) {
       const origin = bullet.reused.kind === "history" ? "Approved resume" : "Safe-list resume";
       generated.append(node("p", `Reused from ${origin.toLowerCase()}: ${bullet.reused.label}`, "muted"));
     }
+    for (const id of bullet.requirementIds || []) {
+      const requirement = run.requirements.find((item) => item.id === id);
+      if (requirement) {
+        const link = node("a", `${id} · ${requirement.priority}`, "project-link");
+        link.href = "#job-requirement-" + id;
+        link.title = requirement.quote;
+        generated.append(link);
+      }
+    }
     const cited = node("div");
     cited.append(node("h3", "Career evidence"), node("p", bullet.source.heading), node("p", bullet.source.evidence));
     row.append(generated, cited);
@@ -384,6 +436,94 @@ function showRun(run, focus = true) {
   if (run.issues?.length) showEvidenceIssues(run.issues, run);
   else if (focus) review.focus();
 }
+
+function showJobMatch(requirements, focus = false, run = null) {
+  const panel = select("job-match");
+  panel.hidden = !requirements;
+  feedbackRun = run;
+  visibleRequirements = requirements || [];
+  if (!requirements) return;
+  const apply = select("apply-requirements");
+  apply.hidden = !requirements.length;
+  apply.textContent = run ? "Apply feedback and regenerate" : "Generate with feedback";
+  const list = select("job-match-items");
+  list.replaceChildren();
+  select("job-match-summary").textContent = requirements.length
+    ? (run ? "Open any requirement to leave a comment, then choose Apply feedback and regenerate to create a new draft."
+      : "Open any requirement to leave a comment or change what the draft emphasizes. Related experience can show transferable skills.")
+    : "No distinct requirements were found. Paste the role’s duties and qualifications for a clearer match.";
+  const status = { direct: "Direct evidence", adjacent: "Related evidence", gap: "No evidence found" };
+  for (const item of requirements) {
+    const row = node("details", "", "requirement");
+    row.id = "job-requirement-" + item.id;
+    row.append(node("summary", `${item.id} · ${item.priority} · ${status[item.status]} · ${item.quote}`));
+    if (item.review) row.append(node("p", item.review));
+    for (const note of item.notes) {
+      const link = node("a", note.heading || `Career note at line ${note.line}`);
+      link.href = "/profile?line=" + encodeURIComponent(note.line) + "#career";
+      link.target = "_blank";
+      link.rel = "noopener";
+      const line = node("p");
+      line.append(link, document.createTextNode(" · " + note.text));
+      row.append(line);
+    }
+    const action = node("select");
+    action.id = "requirement-action-" + item.id;
+    action.add(new Option("Use normally", "normal"));
+    action.add(new Option("Prioritize this requirement", "prioritize"));
+    action.add(new Option("Leave this requirement out", "omit"));
+    action.value = item.action || "normal";
+    const actionLabel = node("label", "Draft action for " + item.id);
+    actionLabel.append(action);
+    const comment = node("textarea");
+    comment.id = "requirement-comment-" + item.id;
+    comment.rows = 2;
+    comment.maxLength = 500;
+    comment.placeholder = "Optional guidance, e.g. highlight my deployment work";
+    comment.value = item.comment || "";
+    const commentLabel = node("label", "Comment for " + item.id);
+    commentLabel.append(comment);
+    if (item.comment || item.action && item.action !== "normal") row.open = true;
+    row.append(actionLabel, commentLabel);
+    list.append(row);
+  }
+  if (focus) panel.focus();
+}
+
+function requirementFeedback() {
+  return visibleRequirements.map(({ id, quote }) => ({
+    id, quote, action: select("requirement-action-" + id).value,
+    comment: select("requirement-comment-" + id).value.trim(),
+  })).filter((item) => item.action !== "normal" || item.comment);
+}
+
+select("match-job")?.addEventListener("click", async (event) => {
+  if (!token || !jobForm.reportValidity()) return;
+  const button = event.currentTarget;
+  const revision = jobInputRevision;
+  const form = new FormData(jobForm);
+  button.disabled = true;
+  try {
+    const { requirements } = await api("/api/job-match", {
+      job: form.get("job") || "", url: form.get("url") || "", file: await encode(form.get("file")),
+    });
+    if (revision === jobInputRevision) {
+      showJobMatch(requirements, true);
+      message("Job requirements matched. Review the evidence or generate a draft.");
+    }
+  } catch (error) {
+    message(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+jobForm?.addEventListener("input", (event) => {
+  if (event.target === source || ["job", "url", "file"].includes(event.target.name)) {
+    jobInputRevision += 1;
+    showJobMatch();
+  }
+});
 
 source?.addEventListener("change", () => {
   for (const id of ["paste", "link", "file"]) {
@@ -484,20 +624,51 @@ action(select("reference-form"), async (form) => {
   message(safeForReuse ? "Reference saved to the safe list." : "Reference saved.");
 });
 
-action(jobForm, async (form) => {
-  select("evidence-issues").hidden = true;
-  const file = await encode(form.get("file"));
+async function startDraft(form, fromRun = null) {
+  if (generating) return;
+  const preferences = !feedbackRun || fromRun ? requirementFeedback() : [];
+  const progress = select("draft-progress");
   const button = select("generate");
-  button.textContent = "Generating…";
-  message("Generating a draft. This can take a minute.");
+  const apply = select("apply-requirements");
+  const match = select("match-job");
+  generating = true;
+  button.disabled = apply.disabled = match.disabled = true;
+  jobForm.setAttribute("aria-busy", "true");
+  select("error-summary").hidden = true;
+  select("evidence-issues").hidden = true;
+  notice.textContent = "";
+  progress.hidden = false;
+  select("draft-progress-title").textContent = "Preparing your draft";
+  select("draft-progress-detail").textContent = "Reading the job description and gathering your feedback.";
+  button.textContent = "Generating draft…";
+  progress.focus();
   try {
-    const run = await api("/api/generate", { ...Object.fromEntries(form), file, reuseSafeList: form.has("reuseSafeList") });
+    const payload = fromRun
+      ? { ...fromRun.draftOptions, job: fromRun.job, role: fromRun.role, label: fromRun.label }
+      : { ...Object.fromEntries(form), file: await encode(form.get("file")), reuseSafeList: form.has("reuseSafeList") };
+    select("draft-progress-title").textContent = "Drafting and checking evidence";
+    select("draft-progress-detail").textContent = "Pursuit Kit is applying your feedback and checking proposed bullets against your career notes. This can take about a minute.";
+    const run = await api("/api/generate", { ...payload, requirementPreferences: preferences });
     showRun(run);
-    message(run.issues?.length ? "Verified bullets saved. Review the flagged proposals before approving." : "Draft ready for review.");
-    await refresh();
+    if (!run.issues?.length) message("Draft ready for review.");
+    await refresh().catch((error) => showError("Draft saved. History could not refresh.", error.message));
+  } catch (error) {
+    if (error.issues?.length) showEvidenceIssues(error.issues);
+    else showError("Could not generate a new draft", error.message);
   } finally {
+    progress.hidden = true;
     button.textContent = "Generate draft";
+    button.disabled = apply.disabled = match.disabled = false;
+    jobForm.removeAttribute("aria-busy");
+    generating = false;
   }
+}
+
+action(jobForm, (form) => startDraft(form));
+
+select("apply-requirements")?.addEventListener("click", () => {
+  if (!token || (!feedbackRun && !jobForm.reportValidity())) return;
+  startDraft(feedbackRun ? null : new FormData(jobForm), feedbackRun);
 });
 
 select("approve")?.addEventListener("click", async () => {

@@ -33,9 +33,24 @@ details { margin-top: .8rem; }
 .records li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid #dce6e6; overflow-wrap: anywhere; }
 .claim { border-top: 1px solid #b8c9cd; padding: .75rem 0; overflow-wrap: anywhere; }
 .claim p { margin-bottom: .3rem; }
-.actions { margin-top: .5rem; }
-#notice { position: sticky; top: 0; z-index: 1; margin-top: .75rem; padding: .4rem .65rem; background: #eef3f4; color: #205753; }
-#notice.error { color: #992d27; font-weight: 650; }
+.actions { display: flex; gap: .55rem; flex-wrap: wrap; margin-top: .75rem; }
+#notice { margin-top: .75rem; padding: .4rem .65rem; color: #205753; }
+#notice:empty, #error-links:empty { display: none; }
+#error-summary { scroll-margin-top: 1rem; border: 2px solid #a84b43; border-radius: .6rem; background: #fff4f2; color: #65221d; padding: 1rem 1.25rem; margin-top: 1rem; }
+#error-summary h2 { font-size: 1.15rem; }
+#error-summary p { margin: .35rem 0 0; }
+#error-links { margin: .4rem 0 0; padding-left: 1.2rem; }
+#error-links a { color: inherit; font-weight: 650; }
+.draft-progress { display: flex; align-items: flex-start; gap: .7rem; background: #edf7f7; border: 1px solid #a2c5c8; border-radius: .45rem; margin-top: 1rem; padding: .9rem; }
+.draft-progress p { margin: .2rem 0 0; }
+.draft-spinner { flex: 0 0 1.15rem; height: 1.15rem; margin-top: .2rem; border: 2px solid #a2c5c8; border-top-color: #174e54; border-radius: 50%; animation: draft-spin .85s linear infinite; }
+@keyframes draft-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .draft-spinner { animation: none; } }
+.review-overview { border-left: .25rem solid #34767a; background: #edf7f7; padding: .65rem .8rem; }
+.requirement { padding: .7rem .85rem; border: 1px solid #d2e1e3; border-radius: .4rem; }
+.requirement[open] summary { margin-bottom: .65rem; }
+.requirement label { max-width: 42rem; }
+.evidence-issue { scroll-margin-top: 1rem; }
 .muted { color: #4a6267; }
 @media (max-width: 42rem) { .fields, .claim { grid-template-columns: 1fr; gap: .3rem; } }
 

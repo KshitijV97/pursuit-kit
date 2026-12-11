@@ -17,9 +17,11 @@ class TestWorkflow(unittest.TestCase):
         self.fetch_calls = []
         self.output = OUTPUT
 
-        def writer(key, model, job, career, reference, role, reused=()):
+        def writer(key, model, job, career, reference, role, reused=(), brief=(), local_sections=()):
             self.model_calls.append((key, model, job, career, reference, role))
             self.reused_by_model = reused
+            self.brief_by_model = brief
+            self.local_sections_by_model = local_sections
             return self.output, {"prompt_tokens": 40, "completion_tokens": 12}
 
         def fetch(url):
@@ -119,6 +121,74 @@ class TestWorkflow(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/profile", fixed)[0], 200)
         self.output = {"bullets": [sourced(evidence(fixed["career"])[0], bullet["text"]) for bullet in self.output["bullets"]]}
         self.assertEqual(self.request("POST", "/api/generate", job)[0], 200)
+
+    def test_job_match_precedes_drafting_and_keeps_gaps_separate_from_claims(self):
+        self.setup_profile()
+        job = {"job": "Required qualifications:\n- Experience with Python services.\n"
+                      "- Experience writing Rust services.", "role": "Software Engineering"}
+        status, preview = self.request("POST", "/api/job-match", job)
+        self.assertEqual(status, 200, preview)
+        self.assertEqual(self.model_calls, [])
+        self.assertEqual([item["status"] for item in preview["requirements"]], ["direct", "adjacent"])
+        self.assertIn("Rust", preview["requirements"][1]["review"])
+        status, run = self.request("POST", "/api/generate", job)
+        self.assertEqual(status, 200, run)
+        self.assertEqual(run["requirements"], preview["requirements"])
+        self.assertEqual(len(self.model_calls), 1)
+        self.assertEqual(self.brief_by_model[0]["evidenceIds"], [run["bullets"][0]["source"]["id"]])
+        self.assertIn("R1", run["bullets"][0]["requirementIds"])
+        self.assertNotIn("Rust", run["bullets"][0]["text"])
+
+    def test_reconciles_separate_skills_and_education_notes_without_model_citations(self):
+        career = PROFILE["career"] + (
+            "\n# Skills\n- **Infrastructure** — Terraform, Docker, Kubernetes.\n"
+            "- **Languages** — Python, React, TypeScript.\n"
+            "# Education\n## Master of Engineering — Example University — Sep 2026 – May 2028 (expected)\n"
+            "- Coursework in applied machine learning."
+        )
+        self.assertEqual(self.request("POST", "/api/profile", {**PROFILE, "career": career})[0], 200)
+        self.assertEqual(self.request("POST", "/api/settings", {"model": "glm-5.3-flash", "key": "fake"})[0], 200)
+        rows = evidence(career)
+        self.output = {"bullets": OUTPUT["bullets"] + [
+            {**sourced(rows[1], "Skills: React, TypeScript, Terraform, Docker, Kubernetes."), "section": "Skills"},
+            {"section": "Education", "id": "wrong", "source_excerpt": "An unmatched degree and coursework excerpt.",
+             "text": "Master of Engineering, Class of 2028; coursework in applied machine learning."},
+        ]}
+        job = {"job": "Responsibilities:\n- Build Python services using Terraform.", "role": "Software Engineering"}
+        status, run = self.request("POST", "/api/generate", job)
+        self.assertEqual(status, 200, run)
+        self.assertFalse(run.get("issues"))
+        self.assertEqual(self.local_sections_by_model, {"Skills", "Education"})
+        education = next(b for b in run["bullets"] if b["section"] == "Education")
+        self.assertIn("May 2028 (expected)", education["source"]["heading"])
+        self.assertEqual(education["text"], "Coursework in applied machine learning.")
+        self.assertEqual({b["text"] for b in run["bullets"] if b["section"] == "Skills"},
+                         {"Infrastructure — Terraform, Docker, Kubernetes.", "Languages — Python, React, TypeScript."})
+
+    def test_requirement_comments_and_actions_persist_and_change_what_the_model_sees(self):
+        career = PROFILE["career"] + "\n- Built Terraform modules for network automation."
+        self.assertEqual(self.request("POST", "/api/profile", {**PROFILE, "career": career})[0], 200)
+        self.assertEqual(self.request("POST", "/api/settings", {"model": "glm-5.3-flash", "key": "fake"})[0], 200)
+        job = {"job": "Requirements:\n- Experience building Python services.\n- Experience writing Terraform modules.",
+               "role": "Software Engineering"}
+        _, preview = self.request("POST", "/api/job-match", job)
+        first, second = preview["requirements"]
+        feedback = [
+            {"id": first["id"], "quote": first["quote"], "action": "prioritize", "comment": "Lead with the scheduler."},
+            {"id": second["id"], "quote": second["quote"], "action": "omit", "comment": "Leave Terraform out."},
+        ]
+        status, run = self.request("POST", "/api/generate", {**job, "requirementPreferences": feedback})
+        self.assertEqual(status, 200, run)
+        self.assertEqual(self.brief_by_model[0]["comment"], "Lead with the scheduler.")
+        self.assertEqual([item["id"] for item in self.brief_by_model], [first["id"], second["id"]])
+        self.assertEqual(self.brief_by_model[1]["action"], "omit")
+        self.assertNotIn("Terraform", json.dumps(self.model_calls[-1][3]))
+        self.assertEqual(run["requirements"][1]["action"], "omit")
+        saved = self.request("GET", f'/api/runs/{run["id"]}')[1]
+        self.assertEqual(saved["requirements"][0]["comment"], "Lead with the scheduler.")
+        self.assertEqual(self.request("POST", "/api/generate", {
+            **job, "requirementPreferences": [{**feedback[0], "quote": "An old job"}],
+        })[0], 400)
 
     def test_education_only_output_cannot_drop_work_or_projects_from_saved_profile(self):
         career = PROFILE["career"] + (

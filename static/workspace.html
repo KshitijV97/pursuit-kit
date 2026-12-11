@@ -20,8 +20,22 @@
         <select name="reuseHistory" id="reuse-history"><option value="">Start from career notes</option></select>
         <label class="check-option"><input name="reuseSafeList" id="reuse-safe-list" type="checkbox" aria-describedby="reuse-help" disabled> Use my safe list</label>
         <small id="reuse-help">Reuse wording from the resumes marked safe below when it matches current career evidence.</small>
-        <button id="generate">Generate draft</button>
+        <div class="actions">
+          <button id="match-job" type="button" class="secondary">Match requirements</button>
+          <button id="generate">Generate draft</button>
+        </div>
       </form>
+      <div id="draft-progress" class="draft-progress" role="status" aria-live="polite" tabindex="-1" hidden>
+        <span class="draft-spinner" aria-hidden="true"></span>
+        <div><strong id="draft-progress-title">Preparing your draft</strong><p id="draft-progress-detail"></p></div>
+      </div>
+    </section>
+
+    <section id="job-match" class="panel" hidden tabindex="-1" aria-labelledby="job-match-title">
+      <h2 id="job-match-title">Job requirements and evidence</h2>
+      <p id="job-match-summary"></p>
+      <div id="job-match-items"></div>
+      <div class="actions"><button id="apply-requirements" type="button" hidden>Generate with feedback</button></div>
     </section>
 
     <section id="evidence-issues" class="panel" hidden tabindex="-1" aria-labelledby="evidence-issues-title">
@@ -33,6 +47,7 @@
     <section id="review" class="panel" hidden tabindex="-1">
       <h2>Review resume</h2>
       <p id="review-label"></p>
+      <p id="review-overview" class="review-overview"></p>
       <p id="reuse-summary" class="muted" hidden></p>
       <p>Check each claim against the source shown beside it. If something overstates your work, correct the career profile or the job input and generate another draft.</p>
       <div id="review-items"></div>

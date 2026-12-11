@@ -22,6 +22,11 @@
     </div>
   </header>
   <main id="content">
+    <section id="error-summary" role="alert" tabindex="-1" aria-labelledby="error-title" hidden>
+      <h2 id="error-title"></h2>
+      <p id="error-message"></p>
+      <ul id="error-links"></ul>
+    </section>
     <p id="notice" role="status" aria-live="polite">Opening your workspace…</p>
     <!-- page-content -->
   </main>
@@ -31,7 +36,7 @@
       <form method="dialog"><button class="secondary" autofocus>Close</button></form>
     </div>
       <p id="key-status"></p>
-      <p>Drafting sends your job description and career notes to OpenCode Go. Your contact fields stay in this workspace. Use a <a href="https://opencode.ai/docs/console/go/" target="_blank" rel="noopener">Console key covered by your Go subscription</a>.</p>
+      <p>Drafting sends the job description, selected career notes, and your requirement comments to OpenCode Go. Your contact fields stay in this workspace. Use a <a href="https://opencode.ai/docs/console/go/" target="_blank" rel="noopener">Console key covered by your Go subscription</a>.</p>
       <form id="settings-form">
         <div class="fields">
           <label>OpenCode Go API key <input name="key" type="password" maxlength="500" autocomplete="off" placeholder="Enter to set or replace the key"></label>
