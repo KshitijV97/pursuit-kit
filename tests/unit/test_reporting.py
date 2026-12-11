@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from subprocess import CompletedProcess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -47,6 +48,22 @@ class ProjectPublisherTests(unittest.TestCase):
         self.options = [{"name": label, "id": label.lower()} for label in ("Passed", "Failed", "Not run")]
         self.project = {"id": "example-project", "field": {"id": "field", "options": self.options}}
         self.calls = []
+
+    def test_graphql_reports_failed_operation_without_printing_raw_github_output(self):
+        cases = [
+            ('{"errors":[{"type":"INSUFFICIENT_SCOPES","message":"private detail"}]}',
+             "private detail", "token needs the project write scope"),
+            ("", "gh: Bad credentials (HTTP 401) private detail", "GitHub rejected the token"),
+            ('{"errors":[{"type":"undefinedField","message":"private detail"}]}',
+             "private detail", "GitHub rejected the GraphQL operation"),
+        ]
+        for stdout, stderr, message in cases:
+            with self.subTest(message=message):
+                result = CompletedProcess(["gh"], 1, stdout, stderr)
+                with patch.object(project_status.subprocess, "run", return_value=result):
+                    with self.assertRaisesRegex(RuntimeError, f"FindProject.*{message}") as error:
+                        project_status.graphql("query FindProject { viewer { login } }", {})
+                self.assertNotIn("private detail", str(error.exception))
 
     def test_board_reuses_existing_draft_cards_and_writes_one_status_for_every_criterion(self):
         report = {

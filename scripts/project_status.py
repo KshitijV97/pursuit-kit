@@ -13,14 +13,29 @@ OPTIONS = {"Passed": "GREEN", "Failed": "RED", "Not run": "GRAY"}
 
 
 def graphql(query, variables):
+    operation = query.split()[1].split("(")[0]
     result = subprocess.run(
-        ["gh", "api", "graphql", "--input", "-"], check=True, capture_output=True, text=True,
+        ["gh", "api", "graphql", "--input", "-"], capture_output=True, text=True,
         input=json.dumps({"query": query, "variables": variables}), timeout=30,
     )
-    payload = json.loads(result.stdout)
-    if payload.get("errors"):
-        raise RuntimeError("GitHub rejected a Projects GraphQL request.")
-    return payload["data"]
+    try:
+        payload = json.loads(result.stdout)
+    except ValueError:
+        payload = {}
+    errors = payload.get("errors", [])
+    if not (result.returncode or errors):
+        return payload["data"]
+
+    error_types = {error.get("type") for error in errors}
+    if "INSUFFICIENT_SCOPES" in error_types:
+        detail = "the token needs the project write scope"
+    elif "(HTTP 401)" in result.stderr:
+        detail = "GitHub rejected the token"
+    elif error_types & {"FORBIDDEN", "NOT_FOUND"} or "(HTTP 403)" in result.stderr:
+        detail = "check that the token's account can edit the personal Project"
+    else:
+        detail = "GitHub rejected the GraphQL operation"
+    raise RuntimeError(f"{operation} failed: {detail}.")
 
 
 def read_report(path):
@@ -51,7 +66,7 @@ def markdown_summary(report, run_url):
 
 def get_project(owner, number, request=graphql):
     data = request("""
-      query($owner:String!, $number:Int!) {
+      query FindProject($owner:String!, $number:Int!) {
         user(login:$owner) { projectV2(number:$number) {
           id
           field(name:"Pursuit Kit regression") {
@@ -73,7 +88,7 @@ def get_field(project, request=graphql):
         options = [{"name": name, "color": color, "description": f"Acceptance checks: {name.lower()}."}
                    for name, color in OPTIONS.items()]
         field = request("""
-          mutation($input:CreateProjectV2FieldInput!) {
+          mutation CreateStatusField($input:CreateProjectV2FieldInput!) {
             createProjectV2Field(input:$input) {
               projectV2Field { __typename ... on ProjectV2SingleSelectField { id options { id name } } }
             }
@@ -91,7 +106,7 @@ def list_drafts(project_id, request=graphql):
     cursor = None
     while True:
         connection = request("""
-          query($id:ID!, $cursor:String) {
+          query ListDraftCards($id:ID!, $cursor:String) {
             node(id:$id) { ... on ProjectV2 {
               items(first:100, after:$cursor) {
                 nodes { id content { ... on DraftIssue { id title } } }
@@ -121,18 +136,18 @@ def update_project(owner, number, report, run_url, request=graphql):
         if token in existing:
             item, draft = existing[token]
             request("""
-              mutation($id:ID!, $title:String!, $body:String!) {
+              mutation UpdateDraftCard($id:ID!, $title:String!, $body:String!) {
                 updateProjectV2DraftIssue(input:{draftIssueId:$id, title:$title, body:$body}) { draftIssue { id } }
               }
             """, {"id": draft, "title": title, "body": body})
         else:
             item = request("""
-              mutation($project:ID!, $title:String!, $body:String!) {
+              mutation AddDraftCard($project:ID!, $title:String!, $body:String!) {
                 addProjectV2DraftIssue(input:{projectId:$project, title:$title, body:$body}) { projectItem { id } }
               }
             """, {"project": project_id, "title": title, "body": body})["addProjectV2DraftIssue"]["projectItem"]["id"]
         request("""
-          mutation($project:ID!, $item:ID!, $field:ID!, $status:String!) {
+          mutation SetCardStatus($project:ID!, $item:ID!, $field:ID!, $status:String!) {
             updateProjectV2ItemFieldValue(input:{projectId:$project, itemId:$item, fieldId:$field,
               value:{singleSelectOptionId:$status}}) { projectV2Item { id } }
           }
@@ -160,8 +175,10 @@ def main():
         raise SystemExit("Project reporting needs MVP_PROJECT_NUMBER and the MVP_PROJECT_TOKEN Actions secret. See docs/testing.md.")
     try:
         update_project(owner, int(number), report, args.run_url)
-    except (RuntimeError, subprocess.SubprocessError, KeyError, ValueError) as exc:
-        raise SystemExit(f"Could not update GitHub Projects ({type(exc).__name__}). Verify project access and token scopes in docs/testing.md.") from None
+    except RuntimeError as exc:
+        raise SystemExit(f"Could not update GitHub Projects. {exc} See docs/testing.md.") from None
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError) as exc:
+        raise SystemExit(f"Could not update GitHub Projects ({type(exc).__name__}). See docs/testing.md.") from None
     print(f"Updated {len(report)} acceptance results in GitHub Projects.")
 
 
