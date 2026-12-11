@@ -1,0 +1,48 @@
+# Run the paid hosted pilot
+
+The hosted app is separate from the local workspace. The pilot uses Supabase email/password plus a TOTP authenticator, Stripe test mode, and a Claude remote connector. The local app continues to run with `python3 app.py`.
+
+## Free-tier deployment
+
+Use a Render Free web service for the app and a Supabase Free project for PostgreSQL and Auth. Use the included Render HTTPS hostname. The Render filesystem is ephemeral, so hosted data lives in a private PostgreSQL schema. Free Render services can take about a minute to wake after inactivity. Open the website before connecting Claude or testing checkout. Supabase can pause after a week of inactivity. [Render free-tier limits](https://render.com/docs/free) · [Supabase Free limits](https://supabase.com/pricing)
+
+1. **Supabase.** Create a Free project. Enable email/password with Basic MFA and turn off public user registration for the pilot. In Auth Users, create a confirmed pilot user with a private, unique initial password. The first sign-in enrolls a TOTP authenticator. Use an asymmetric ES256 or RS256 signing key so the app can verify browser sessions with the published JWKS. Leave Supabase's OAuth server disabled. Claude gets a separately scoped Pursuit Kit OAuth token. [Supabase TOTP](https://supabase.com/docs/guides/auth/auth-mfa/totp) · [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys)
+2. **Database.** Use the Supabase **Session pooler** PostgreSQL connection string. Render can use the pooler's IPv4 connection. The app requires verified TLS and creates the `pursuit_private` schema on first startup. Keep that schema out of Supabase's exposed Data API schemas. [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres)
+3. **Stripe.** In a test environment, create an active recurring **CA$15/month** price and enable the test customer portal. Add a signed webhook at `https://<host>/billing/webhook` for `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`, `charge.dispute.created`, and `charge.dispute.closed`. Configure test credentials only. A Checkout redirect shows progress, and the signed webhook grants paid access after confirming the current paid invoice and subscription. [Stripe test mode](https://docs.stripe.com/testing) · [Stripe subscription webhooks](https://docs.stripe.com/billing/subscriptions/webhooks)
+4. **Render.** Create a Free web service using [render.yaml](../render.yaml), or copy its build and start commands. Set the values from [hosted.env.example](../hosted.env.example). Render supplies the public URL unless you explicitly set `PUBLIC_URL`. Generate the cookie encryption key locally with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` and place it in the service's secret environment settings. Store Stripe and database credentials there as well.
+5. **Claude.** Sign in on the Pursuit Kit website, enroll your authenticator, save a career profile, and complete Stripe test checkout. In Claude, add a custom connector with `https://<host>/mcp` and approve the OAuth request using the same website session. The default supported callback is `https://claude.ai/api/mcp/auth_callback`. If your Claude surface presents a different callback, verify it against the provider's documentation before setting `CLAUDE_REDIRECT_URI`. [Claude custom connector setup](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
+Ask Claude to tailor a resume to a pasted job description. The connector fetches relevant evidence, accepts a cited draft and returns its review link. Complete edits and approval on the website. Approved resumes have **Print / Save PDF** and **Download Word (.docx)**. Customer data and the approved document exports are still available to the signed-in owner after paid access expires.
+
+## Forgot-password email
+
+For an owner-only pilot, Supabase's default SMTP sends reset mail to project organization members. It currently limits sending to two messages per hour. Use the project owner's email as the pilot sign-in to test that route at no added charge. Add the exact `https://<host>/reset-password/callback` to Supabase's redirect allowlist, then enable `RECOVERY_EMAIL_ENABLED=true` after checking delivery. Supabase sends the email directly. Render needs no mail account. The reset link must be opened in the browser that requested it, and the existing TOTP factor is still required. [Supabase email delivery limits](https://supabase.com/docs/guides/auth/auth-smtp)
+
+For customer email, connect custom SMTP and verify a sender before opening up the pilot. A free sending allowance can work if you already control a domain. For example, Resend's test sender delivers only to your own account email. Keep recovery disabled for external testers until a verified sender is configured, and use the project owner's manual pilot recovery process. [Resend test-sender limits](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)
+
+## Local test
+
+Create `.env.hosted` from the example. Use loopback HTTP and SQLite for local testing, with real test providers only when you have their credentials. The public deployment requires HTTPS and persistent PostgreSQL.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-hosted.txt
+mkdir -p .pursuit-kit
+.venv/bin/python -m unittest discover -s tests/hosted -v
+.venv/bin/python -m uvicorn hosted.web:create_app --factory --env-file .env.hosted --no-access-log
+```
+
+The automated tests substitute the Supabase and Stripe API responses. They verify the website and MCP share an account, password-only sessions cannot access profiles, a valid Stripe test webhook activates the mapped account, a replay does not extend access, OAuth rejects wrong PKCE proofs and reuse, and the same owned draft exports in both formats. Provider dashboards, email delivery, and Claude's actual connector remain end-to-end pilot checks.
+
+## Sign-in and payment flow
+
+```mermaid
+flowchart LR
+    Browser[Website sign-in] --> MFA[Password and authenticator]
+    MFA --> Account[Private Pursuit Kit account]
+    Stripe[Stripe test payment] --> Account
+    Claude[Claude connector] --> Consent[Authorize in the same website session]
+    Consent --> Account
+    Account --> Review[Review and approve cited draft]
+    Review --> Files[PDF and Word]
+```

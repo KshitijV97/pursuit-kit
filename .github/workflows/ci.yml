@@ -26,6 +26,10 @@ jobs:
         run: python -m compileall -q app.py scripts tests
       - name: Run unit tests
         run: python -m unittest discover -s tests/unit -v
+      - name: Verify the hosted test workflow
+        run: |
+          python -m pip install -r requirements-hosted.txt
+          python -m unittest discover -s tests/hosted -v
 
   sanity:
     # This existing required name gates a short browser sanity run only.

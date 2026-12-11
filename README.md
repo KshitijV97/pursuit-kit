@@ -1,18 +1,22 @@
 # Pursuit Kit
 
-Pursuit Kit turns your career notes and a job description into a tailored software engineering or AI platform engineering resume. You review each bullet beside its source, then save the finished resume as a PDF.
+Pursuit Kit turns your career notes and a job description into a tailored software engineering or AI platform engineering resume. Review each bullet beside its source, then export the same approved resume as a PDF or editable Word document.
 
 ## Clone and start
 
-You need Git, **Python 3.10 or newer**, a browser, and a personal OpenCode Console API key from a workspace with an active **OpenCode Go** subscription. The app runs on your computer. You don't need to install Python packages or set up a server account.
+You need Git, **Python 3.10 or newer**, and a browser. The app runs on your computer. For generation from the website, connect OpenCode Go. To draft with an AI client you already use, see [Draft from an AI client](docs/ai-clients.md).
 
 ```sh
 git clone https://github.com/KshitijV97/pursuit-kit.git
 cd pursuit-kit
-python3 app.py
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python app.py
 ```
 
-On Windows, try `py -3 app.py` if `python3` is unavailable. The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). If the browser doesn't open, visit that address manually. If the port is taken, run `python3 app.py --port 8766`. Press **Ctrl+C** in the terminal to stop the app.
+On Windows, create the environment with `py -3 -m venv .venv`, then use `.venv\Scripts\python.exe` for the last two commands. The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). If the browser doesn't open, visit that address manually. If the port is taken, append `--port 8766` to the app command. Press **Ctrl+C** in the terminal to stop the app.
+
+For the separate hosted implementation, see the [paid pilot setup](docs/run-hosted-pilot.md).
 
 ## Make your first resume
 
@@ -20,7 +24,7 @@ On Windows, try `py -3 app.py` if `python3` is unavailable. The app opens at [ht
 2. **Save your career profile.** Open **Career profile** in the navbar. Add your name, contact line, links, work experience, projects, and education. Use a heading for each role or project and one fact per bullet. You can import text from an existing document, then correct and organize it before saving.
 3. **Start a draft.** On the main page, paste a job description, enter a public HTTPS posting, or upload a file. TXT, Markdown, CSV, DOCX, and text-based PDFs work. PDF imports need Poppler's `pdftotext` on your PATH (`brew install poppler` on macOS). If a posting requires sign-in or a PDF is scanned, paste the text.
 4. **Match the role and review the draft.** Click **Match requirements** to see direct evidence, related experience and gaps before using OpenCode Go. Open any requirement to add a comment, prioritize it, or leave it out. Click **Generate with feedback** or **Generate draft** when ready. An existing draft offers **Apply feedback and regenerate**, which saves a new version in History. Compare each bullet with its source and click **Approve resume** when it reads accurately. Open **Print / Save PDF** and choose **Save as PDF** in the browser. The preview fits up to two US Letter pages.
-5. **Find it again.** **Resume history** on the main page holds your drafts. Approved resumes have a **Print / Save PDF** link. Your browser saves the exported PDF to the destination you choose.
+5. **Find it again.** **Resume history** on the main page holds your drafts. Approved resumes have **Print / Save PDF** and **Download Word (.docx)** links.
 
 ## Reuse wording for the next job
 

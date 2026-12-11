@@ -55,6 +55,9 @@ CRITERIA = {
         API + "test_repairs_one_proposal_with_the_selected_note_and_keeps_other_bullets",
         BROWSER + "test_edits_shortens_restores_and_exports_a_revised_resume",
     ]),
+    "AC12": ("Import a client-written draft without an API key and export approved Word content", [
+        API + "test_external_draft_uses_no_provider_key_and_exports_approved_word_content",
+    ]),
 }
 SANITY = (
     CRITERIA["AC01"][1][0],
@@ -64,6 +67,7 @@ SANITY = (
     CRITERIA["AC09"][1][-1],
     CRITERIA["AC10"][1][-1],
     CRITERIA["AC11"][1][-1],
+    CRITERIA["AC12"][1][0],
 )
 
 

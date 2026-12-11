@@ -1,0 +1,527 @@
+"""Hosted Pursuit Kit website and authenticated Claude MCP endpoint."""
+from contextlib import asynccontextmanager
+from hashlib import sha256
+from html import escape
+import base64
+import json
+from secrets import compare_digest, token_urlsafe
+from time import time
+from urllib.parse import quote
+from uuid import UUID
+
+from cryptography.fernet import Fernet, InvalidToken
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.middleware import Middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from starlette.routing import Mount, Route
+
+from app import CAREER_TEMPLATE, PROFILE_FIELDS, ROOT, UserError, resume_html, resume_word, safe_link, text
+from hosted.billing import BillingError, StripeBilling
+from hosted.config import Settings
+from hosted.connector import ClaudeOAuth, SCOPE
+from hosted.identity import IdentityError, SupabaseIdentity
+from hosted.resumes import prepare, save_draft, update_draft, workspace
+from hosted.store import Account, Run, database
+
+
+class SecurityHeaders:
+    def __init__(self, app, claude_redirect):
+        from urllib.parse import urlsplit
+
+        self.app = app
+        claude = urlsplit(claude_redirect)
+        self.policy = ("default-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; "
+                       "form-action 'self' https://checkout.stripe.com https://billing.stripe.com "
+                       f"{claude.scheme}://{claude.netloc}").encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        async def send_headers(message):
+            if message["type"] == "http.response.start":
+                message["headers"] = [*message.get("headers", []),
+                                      (b"cache-control", b"no-store"),
+                                      (b"referrer-policy", b"no-referrer"),
+                                      (b"x-content-type-options", b"nosniff"),
+                                      (b"content-security-policy", self.policy)]
+            await send(message)
+        await self.app(scope, receive, send_headers)
+
+
+def create_app(settings=None, sessions=None, identity=None, billing=None):
+    from urllib.parse import urlsplit
+
+    config = settings or Settings.from_env()
+    hostname = urlsplit(config.origin).hostname
+    sessions = sessions or database(config.db_url)
+    identity = identity or SupabaseIdentity(config)
+    billing = billing or StripeBilling(config)
+    connector = ClaudeOAuth(sessions, config)
+    seal = Fernet(config.cookie_key.encode())
+    secure = config.origin.startswith("https:")
+    cookie = "__Host-pursuit" if secure else "pursuit-local"
+    mcp = FastMCP("Pursuit Kit", stateless_http=True, json_response=True,
+                  max_request_body_size=200_000,
+                  auth_server_provider=connector,
+                  transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,
+                      allowed_hosts=[urlsplit(config.origin).netloc], allowed_origins=[config.origin]),
+                  auth=AuthSettings(issuer_url=config.origin, resource_server_url=connector.resource,
+                      validate_token_resource=True, required_scopes=[SCOPE],
+                      client_registration_options=ClientRegistrationOptions(
+                          enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]),
+                      revocation_options=RevocationOptions(enabled=True)))
+
+    def mcp_owner():
+        token = get_access_token()
+        if not token or not token.subject:
+            raise ValueError("Connect your Pursuit Kit account first.")
+        return token.subject
+
+    @mcp.tool()
+    def prepare_resume(job_description: str) -> dict:
+        """Match the job to the signed-in user's career evidence before writing."""
+        return prepare(sessions, mcp_owner(), job_description)
+
+    @mcp.tool()
+    def submit_resume(job_description: str, role_label: str, bullets: list[dict[str, str]]) -> dict:
+        """Save an unapproved resume. Send section, text, exact evidence id and source_excerpt for each bullet."""
+        run = save_draft(sessions, mcp_owner(), job_description, role_label, bullets)
+        return {"review_url": f"{config.origin}/runs/{run['id']}", "bullets": len(run["bullets"]),
+                "flagged": len(run["issues"])}
+
+    @mcp.tool()
+    def open_workspace() -> dict:
+        """Open the signed-in user's profile, resume history and downloads."""
+        with sessions() as db:
+            workspace(db, mcp_owner(), paid=True)
+        return {"workspace_url": config.origin + "/"}
+
+    def page(title, body, status=200):
+        return HTMLResponse(
+            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{escape(title)} | Pursuit Kit</title><link rel="stylesheet" href="/style.css">'
+            '<header class="topbar"><div class="shell"><a class="brand" href="/">Pursuit Kit</a></div></header>'
+            f'<main class="shell"><h1>{escape(title)}</h1>{body}</main></html>', status_code=status,
+        )
+
+    def read_cookie(request):
+        try:
+            return json.loads(seal.decrypt(request.cookies.get(cookie, "").encode(), ttl=3600))
+        except (InvalidToken, ValueError):
+            return {}
+
+    def write_cookie(response, values):
+        response.set_cookie(cookie, seal.encrypt(json.dumps(values).encode()).decode(), max_age=3600,
+                            secure=secure, httponly=True, samesite="lax", path="/")
+        return response
+
+    def form(action, csrf, fields, button):
+        return (f'<form method="post" action="{escape(action)}">'
+                f'<input name="csrf" type="hidden" value="{escape(csrf)}">{fields}'
+                f'<button type="submit">{escape(button)}</button></form>')
+
+    async def fields(request):
+        if request.headers.get("origin") not in (None, config.origin):
+            raise HTTPException(403, "Open this form on the Pursuit Kit website.")
+        try:
+            length = int(request.headers.get("content-length", "0"))
+        except ValueError:
+            raise HTTPException(400, "The form size is invalid.") from None
+        if not 0 < length <= 256_000:
+            raise HTTPException(413, "The form is empty or too large.")
+        data = await request.form(max_fields=70, max_part_size=256_000)
+        token = data.get("csrf", "")
+        expected = read_cookie(request).get("csrf", "")
+        if not expected or not isinstance(token, str) or not token.isascii() or not compare_digest(token, expected):
+            raise HTTPException(403, "Refresh this page and try again.")
+        return data
+
+    async def subject(request, fail=True):
+        session = read_cookie(request)
+        if session.get("stage") == "signed_in":
+            try:
+                claims = await run_in_threadpool(identity.claims, session["token"])
+                return str(UUID(claims["sub"]))
+            except (IdentityError, KeyError, ValueError):
+                pass
+        if fail:
+            raise HTTPException(401, "Sign in with your authenticator to continue.")
+        return None
+
+    def return_link(handle):
+        return "/connect/claude?request=" + quote(handle) if handle and connector.pending(handle) else "/"
+
+    async def home(request):
+        owner = await subject(request, fail=False)
+        if not owner:
+            return page("Pursuit Kit", '<p>Draft with Claude, review your evidence, and export your resume.</p>'
+                        '<p><a class="button" href="/sign-in">Sign in</a></p>')
+        csrf = read_cookie(request)["csrf"]
+        with sessions() as db:
+            account = workspace(db, owner)
+            items = db.scalars(select(Run).where(Run.owner == owner).limit(100)).all()
+            # Only each owner's own resume metadata reaches this page.
+            history = "".join(f'<li><a href="/runs/{item.id}">{escape(item.document["label"])}</a>'
+                              f' {"(Approved)" if item.document["approved"] else "(Draft)"}</li>'
+                              for item in reversed(items))
+            paid = account.paid
+            has_billing = bool(account.stripe_customer)
+        billing_forms = ""
+        if has_billing:
+            billing_forms += form("/billing/portal", csrf, "", "Manage test subscription")
+        if not paid:
+            billing_forms += form("/billing/checkout", csrf, "", "Start CA$15/month test subscription")
+        if request.query_params.get("billing") == "processing" and not paid:
+            billing_forms += '<p>Waiting for Stripe to confirm payment. Refresh this page in a moment.</p>'
+        return page("Your workspace", '<p>Stripe test mode. No real charges.</p>' + billing_forms
+                    + ('<p>Paid test access is active.</p>' if paid else '')
+                    + '<p><a href="/profile">Career profile</a></p>'
+                    + (f'<p>Claude connector URL <code>{escape(connector.resource)}</code></p>'
+                       + form("/connect/disconnect", csrf, "", "Disconnect Claude") if paid else "")
+                    + '<h2>Resume history</h2><ul>' + (history or '<li>No resumes yet.</li>') + '</ul>'
+                    + '<p><a href="/account/data">Download workspace data</a></p>'
+                    + form("/sign-out", csrf, "", "Sign out"))
+
+    async def sign_in(request):
+        state = read_cookie(request)
+        if request.method == "GET":
+            csrf = token_urlsafe(24)
+            handle = request.query_params.get("connect", "")
+            return write_cookie(page("Sign in", form("/sign-in", csrf,
+                '<label>Email<input type="email" name="email" required autocomplete="username"></label>'
+                '<label>Password<input type="password" name="password" required autocomplete="current-password"></label>',
+                "Continue") + ('<p><a href="/reset-password">Forgot password?</a></p>' if config.recovery_email else "")),
+                {"csrf": csrf, "handle": handle if len(handle) < 100 else ""})
+        data = await fields(request)
+        password = data.get("password", "")
+        text(password, 1024, "Password")
+        token = await run_in_threadpool(identity.sign_in, text(data.get("email", ""), 254, "Email"), password)
+        await run_in_threadpool(identity.claims, token, False)
+        return write_cookie(RedirectResponse("/authenticator", 303),
+                            {"csrf": token_urlsafe(24), "stage": "challenge", "token": token,
+                             "handle": state.get("handle", "")})
+
+    async def authenticator(request):
+        state = read_cookie(request)
+        if state.get("stage") not in ("challenge", "recovery_challenge"):
+            raise HTTPException(401, "Sign in again to continue.")
+        token, csrf = state["token"], state["csrf"]
+        factors = await run_in_threadpool(identity.factors, token)
+        verified = {factor["id"] for factor in factors
+                    if factor["status"] == "verified" and factor["factor_type"] == "totp"}
+        recovery = state["stage"] == "recovery_challenge"
+        code_field = '<label>Authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>'
+        if request.method == "GET":
+            if verified:
+                options = "".join(f'<option value="{escape(v)}">Authenticator {i}</option>'
+                                  for i, v in enumerate(sorted(verified), 1))
+                return page("Verify your authenticator", form("/authenticator", csrf,
+                    '<label>Authenticator<select name="factor">' + options + '</select></label>' + code_field, "Verify"))
+            if recovery:
+                raise HTTPException(403, "Contact the pilot owner to recover an account without an enrolled authenticator.")
+            return page("Set up an authenticator", '<p>Add Pursuit Kit to your authenticator app.</p>'
+                        + form("/authenticator", csrf, '<input name="enroll" type="hidden" value="yes">', "Show setup code"))
+        data = await fields(request)
+        if data.get("enroll") == "yes" and not verified and not recovery:
+            factor = await run_in_threadpool(identity.enroll, token)
+            review = form("/authenticator", csrf, f'<input name="factor" type="hidden" value="{escape(factor["id"])}">'
+                          + code_field, "Verify and finish")
+            secret = escape(factor["totp"]["secret"])
+            svg = factor["totp"].get("qr_code", "")
+            svg = svg.removeprefix("data:image/svg+xml;utf-8,")
+            image = ""
+            if svg.lstrip().startswith("<svg") and len(svg) < 150_000:
+                encoded = base64.b64encode(svg.encode()).decode()
+                image = (f'<p><img width="200" height="200" src="data:image/svg+xml;base64,{encoded}" '
+                         'alt="Pursuit Kit authenticator setup QR code"></p>')
+            return write_cookie(page("Set up an authenticator", image
+                + f'<p>Scan the code or enter this key in your authenticator app.</p><p><code>{secret}</code></p>'
+                + review), {**state, "enrollment": factor["id"]})
+        try:
+            factor = str(UUID(data.get("factor", "")))
+        except ValueError:
+            raise HTTPException(400, "Choose a valid authenticator.") from None
+        code = data.get("code", "")
+        if (factor not in verified and factor != state.get("enrollment")) or not code.isascii() or not code.isdigit() or len(code) != 6:
+            raise HTTPException(400, "Enter a six-digit code for your selected authenticator.")
+        upgraded = await run_in_threadpool(identity.verify, token, factor, code)
+        claims = await run_in_threadpool(identity.claims, upgraded)
+        owner = str(UUID(claims["sub"]))
+        if recovery:
+            return write_cookie(RedirectResponse("/reset-password/finish", 303),
+                                {"csrf": token_urlsafe(24), "stage": "recovery_verified", "token": upgraded})
+        try:
+            with sessions.begin() as db:
+                if not db.get(Account, owner):
+                    db.add(Account(id=owner))
+        except IntegrityError:
+            # A parallel verified sign-in may have created this same account.
+            with sessions() as db:
+                if not db.get(Account, owner):
+                    raise
+        return write_cookie(RedirectResponse(return_link(state.get("handle")), 303),
+                            {"csrf": token_urlsafe(24), "stage": "signed_in", "token": upgraded})
+
+    async def sign_out(request):
+        await fields(request)
+        state = read_cookie(request)
+        if state.get("stage") == "signed_in":
+            try:
+                await run_in_threadpool(identity.call, "POST", "/logout?scope=local", None, state["token"])
+            except IdentityError:
+                pass
+        response = RedirectResponse("/", 303)
+        response.delete_cookie(cookie, secure=secure, httponly=True, samesite="lax", path="/")
+        return response
+
+    async def reset_password(request):
+        if not config.recovery_email:
+            raise HTTPException(404, "Password reset email is disabled for this pilot.")
+        if request.method == "GET":
+            csrf = token_urlsafe(24)
+            return write_cookie(page("Reset password", form("/reset-password", csrf,
+                '<label>Email<input name="email" type="email" required autocomplete="email"></label>', "Send reset link")),
+                {"csrf": csrf})
+        data = await fields(request)
+        verifier = token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
+        redirect = quote(config.origin + "/reset-password/callback", safe="")
+        try:
+            await run_in_threadpool(identity.call, "POST", "/recover?redirect_to=" + redirect,
+                {"email": text(data.get("email", ""), 254, "Email"), "code_challenge": challenge, "code_challenge_method": "s256"})
+        except IdentityError:
+            # Same response for known and unknown addresses and delivery failures.
+            pass
+        return write_cookie(page("Check your email", "<p>If a reset link can be sent, open it in this browser and verify with your authenticator.</p>"),
+                            {"csrf": token_urlsafe(24), "verifier": verifier})
+
+    async def recovery_callback(request):
+        state = read_cookie(request)
+        code = request.query_params.get("code", "")
+        if not config.recovery_email or not state.get("verifier") or not code:
+            raise HTTPException(400, "Start a new password reset in this browser.")
+        token = (await run_in_threadpool(identity.call, "POST", "/token?grant_type=pkce",
+                 {"auth_code": code, "code_verifier": state["verifier"]}))["access_token"]
+        await run_in_threadpool(identity.claims, token, False)
+        return write_cookie(RedirectResponse("/authenticator", 303),
+                            {"csrf": token_urlsafe(24), "stage": "recovery_challenge", "token": token})
+
+    async def recovery_finish(request):
+        state = read_cookie(request)
+        if state.get("stage") != "recovery_verified":
+            raise HTTPException(403, "Open a recovery link and verify your authenticator first.")
+        claims = await run_in_threadpool(identity.claims, state["token"])
+        if request.method == "GET":
+            return page("Choose a new password", form("/reset-password/finish", state["csrf"],
+                '<label>New password<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>',
+                "Save new password"))
+        data = await fields(request)
+        password = data.get("password", "")
+        if not 12 <= len(password) <= 1024:
+            raise HTTPException(400, "Use a password of at least twelve characters.")
+        await run_in_threadpool(identity.call, "PUT", "/user", {"password": password}, state["token"])
+        await run_in_threadpool(connector.disconnect, str(UUID(claims["sub"])))
+        await run_in_threadpool(identity.call, "POST", "/logout?scope=global", None, state["token"])
+        return write_cookie(RedirectResponse("/sign-in", 303), {})
+
+    async def profile(request):
+        owner = await subject(request)
+        csrf = read_cookie(request)["csrf"]
+        if request.method == "POST":
+            values = await fields(request)
+            updated = {key: text(values.get(key, ""), 250, key.capitalize()) for key in PROFILE_FIELDS}
+            for key in ("linkedin", "portfolio", "github"):
+                safe_link(updated[key])
+            updated["career"] = text(values.get("career", ""), 90000, "Career notes")
+            with sessions.begin() as db:
+                workspace(db, owner, locked=True).profile = updated
+            return RedirectResponse("/", 303)
+        with sessions() as db:
+            saved = workspace(db, owner).profile
+        inputs = "".join(f'<label>{key.title()}<input name="{key}" value="{escape(saved.get(key, ""))}"></label>'
+                         for key in PROFILE_FIELDS)
+        inputs += f'<label>Career notes (Markdown)<textarea name="career" rows="18">{escape(saved.get("career", CAREER_TEMPLATE))}</textarea></label>'
+        return page("Career profile", form("/profile", csrf, inputs, "Save profile"))
+
+    async def subscribe(request):
+        owner = await subject(request)
+        await fields(request)
+        url = await run_in_threadpool(billing.checkout, sessions, owner)
+        return RedirectResponse(url, 303)
+
+    async def portal(request):
+        owner = await subject(request)
+        await fields(request)
+        with sessions() as db:
+            customer = workspace(db, owner).stripe_customer
+        if not customer:
+            raise HTTPException(400, "Start a subscription to open billing settings.")
+        return RedirectResponse(await run_in_threadpool(billing.portal_url, customer), 303)
+
+    async def stripe_webhook(request):
+        raw = await request.body()
+        if len(raw) > 1_000_000:
+            raise HTTPException(413, "The webhook is too large.")
+        try:
+            await run_in_threadpool(billing.record, sessions, raw, request.headers.get("stripe-signature", ""))
+        except BillingError as exc:
+            if "signature" in str(exc):
+                return Response("Invalid webhook", status_code=400)
+            return Response("Try delivery again", status_code=503)
+        return Response(status_code=204)
+
+    async def consent(request):
+        owner = await subject(request, fail=False)
+        if request.method == "GET":
+            handle = request.query_params.get("request", "")
+            if not handle or len(handle) >= 100 or not connector.pending(handle):
+                raise HTTPException(400, "This Claude connection expired. Start it again from Claude.")
+            if not owner:
+                return RedirectResponse("/sign-in?connect=" + quote(handle), 303)
+            csrf = read_cookie(request)["csrf"]
+            hidden = f'<input type="hidden" name="request" value="{escape(handle)}">'
+            with sessions() as db:
+                paid = workspace(db, owner).paid
+            if not paid:
+                # Allow checkout in a new tab while retaining this consent request.
+                return page("Connect Claude", '<p>Activate paid test access first, then return to this page.</p>'
+                            '<p><a href="/" target="_blank" rel="noopener">Open billing</a></p>')
+            return page("Connect Claude", '<p>Claude can read selected career evidence and submit drafts in this workspace. '
+                        'You review and approve drafts here.</p>'
+                        + form("/connect/claude", csrf, hidden + '<input type="hidden" name="allow" value="yes">', "Allow Claude")
+                        + form("/connect/claude", csrf, hidden, "Deny"))
+        if not owner:
+            raise HTTPException(401, "Sign in and verify with your authenticator first.")
+        data = await fields(request)
+        target = await run_in_threadpool(connector.consent, data.get("request", ""), owner, data.get("allow") == "yes")
+        return RedirectResponse(target, 303)
+
+    async def disconnect(request):
+        owner = await subject(request)
+        await fields(request)
+        await run_in_threadpool(connector.disconnect, owner)
+        return RedirectResponse("/", 303)
+
+    def owned_run(owner, run_id):
+        with sessions() as db:
+            row = db.scalar(select(Run).where(Run.id == run_id, Run.owner == owner))
+            if not row:
+                raise HTTPException(404, "Resume not found.")
+            return row.document
+
+    async def review(request):
+        owner = await subject(request)
+        run_id = request.path_params["run_id"]
+        run = owned_run(owner, run_id)
+        if request.method == "POST":
+            data = await fields(request)
+            edits = {index: data[f"bullet_{index}"] for index in range(len(run["bullets"])) if f"bullet_{index}" in data}
+            updated = await run_in_threadpool(update_draft, sessions, owner, run_id, data.get("revision"),
+                edits, {index for index in range(len(run["bullets"])) if f"remove_{index}" in data},
+                data.get("discard") == "yes", data.get("action") == "approve")
+            if not updated:
+                raise HTTPException(404, "Resume not found.")
+            return RedirectResponse("/runs/" + run_id, 303)
+        if run["approved"]:
+            return page(run["label"], f'<p><a class="button" href="/print/{run_id}">Print / Save PDF</a> '
+                        f'<a class="button secondary" href="/docx/{run_id}">Download Word (.docx)</a></p>')
+        with sessions() as db:
+            can_edit = workspace(db, owner).paid
+        csrf = read_cookie(request)["csrf"]
+        version = f'<input type="hidden" name="revision" value="{run["revision"]}">'
+        content = ""
+        for i, bullet in enumerate(run["bullets"]):
+            wording = escape(bullet["text"])
+            content += (f'<article><h2>{escape(bullet["section"])}</h2>'
+                        f'<p>{escape(bullet["source"]["heading"])}</p>'
+                        f'<p>{escape(bullet["source"]["evidence"])}</p>')
+            if can_edit:
+                checked = " checked" if bullet.get("removed") else ""
+                content += (f'<label>Bullet {i + 1}<textarea name="bullet_{i}" rows="3" maxlength="420">{wording}</textarea></label>'
+                            f'<label><input type="checkbox" name="remove_{i}"{checked}>Remove from resume</label>')
+            else:
+                content += f'<p>{wording}</p>'
+            content += "</article>"
+        if run["issues"]:
+            content += "<h2>Flagged proposals</h2><ul>" + "".join(
+                f'<li>{escape(issue.get("wording", ""))} {escape(issue.get("reason") or "Review these facts against your notes.")}</li>'
+                for issue in run["issues"]) + "</ul>"
+            if can_edit:
+                content += '<label><input type="checkbox" name="discard" value="yes">Discard flagged proposals</label>'
+        if can_edit:
+            content = form("/runs/" + run_id, csrf, version + content, "Save edits")
+            if not run["issues"]:
+                content += form("/runs/" + run_id, csrf, version
+                    + '<input type="hidden" name="action" value="approve">', "Approve saved draft")
+        else:
+            content += "<p>Renew paid access to edit or approve this draft.</p>"
+        return page(run["label"], content)
+
+    async def export(request):
+        owner = await subject(request)
+        run = owned_run(owner, request.path_params["run_id"])
+        if not run["approved"]:
+            raise HTTPException(409, "Approve the resume before exporting.")
+        if request.url.path.startswith("/docx/"):
+            content = await run_in_threadpool(resume_word, run)
+            return Response(content, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            headers={"Content-Disposition": 'attachment; filename="pursuit-kit-resume.docx"'})
+        return HTMLResponse(resume_html(run))
+
+    async def export_account(request):
+        owner = await subject(request)
+        with sessions() as db:
+            profile_data = workspace(db, owner).profile
+            documents = [row.document for row in db.scalars(select(Run).where(Run.owner == owner))]
+        return Response(json.dumps({"profile": profile_data, "resumes": documents}, ensure_ascii=False),
+                        media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="pursuit-kit-workspace.json"'})
+
+    async def asset(request):
+        name = request.url.path.rsplit("/", 1)[-1]
+        if name not in {"style.css", "resume.css", "print.js"}:
+            raise HTTPException(404)
+        return FileResponse(ROOT / "static" / name)
+
+    async def errors(request, exc):
+        status = exc.status_code if isinstance(exc, HTTPException) else 400
+        return page("Could not continue", f'<p role="alert">{escape(str(exc.detail if isinstance(exc, HTTPException) else exc))}</p>'
+                    '<p><a href="/">Return to your workspace</a></p>', status)
+
+    mcp_app = mcp.streamable_http_app()
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        async with mcp.session_manager.run():
+            yield
+
+    return Starlette(routes=[
+        Route("/", home), Route("/sign-in", sign_in, methods=["GET", "POST"]),
+        Route("/authenticator", authenticator, methods=["GET", "POST"]),
+        Route("/sign-out", sign_out, methods=["POST"]),
+        Route("/reset-password", reset_password, methods=["GET", "POST"]),
+        Route("/reset-password/callback", recovery_callback),
+        Route("/reset-password/finish", recovery_finish, methods=["GET", "POST"]),
+        Route("/profile", profile, methods=["GET", "POST"]),
+        Route("/billing/checkout", subscribe, methods=["POST"]), Route("/billing/portal", portal, methods=["POST"]),
+        Route("/billing/webhook", stripe_webhook, methods=["POST"]),
+        Route("/connect/claude", consent, methods=["GET", "POST"]),
+        Route("/connect/disconnect", disconnect, methods=["POST"]),
+        Route("/runs/{run_id}", review, methods=["GET", "POST"]),
+        Route("/print/{run_id}", export), Route("/docx/{run_id}", export),
+        Route("/account/data", export_account),
+        Route("/style.css", asset), Route("/resume.css", asset), Route("/print.js", asset),
+        Mount("/", app=mcp_app),
+    ], lifespan=lifespan, middleware=[Middleware(SecurityHeaders, claude_redirect=config.claude_redirect),
+                Middleware(TrustedHostMiddleware, allowed_hosts=[hostname])],
+       exception_handlers={HTTPException: errors, IdentityError: errors, UserError: errors, BillingError: errors})

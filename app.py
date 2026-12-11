@@ -1067,6 +1067,30 @@ def display_job_brief(brief, records):
     ]
 
 
+def resume_groups(run):
+    groups = {}
+    for bullet in ordered_resume_bullets(active_bullets(run)):
+        groups.setdefault(bullet["section"], {}).setdefault(bullet["source"]["heading"], []).append(bullet)
+    return groups
+
+
+def resume_word(run):
+    try:
+        from resume_docx import render_docx
+    except ModuleNotFoundError as exc:
+        if exc.name != "docx":
+            raise
+        raise UserError("Word export needs the project dependencies. Run python -m pip install -r requirements.txt.") from None
+
+    def permitted_link(url):
+        try:
+            return safe_link(url)
+        except UserError:
+            return ""
+
+    return render_docx(run["contact"], resume_groups(run), permitted_link)
+
+
 def resume_html(run):
     def esc(value):
         return html.escape(value, quote=True)
@@ -1090,10 +1114,7 @@ def resume_html(run):
              if profile.get(key)]
     contact = " · ".join(filter(None, [esc(profile["contact"]), *links]))
     resume = [f'<header><h1>{esc(profile["name"])}</h1><p>{contact}</p></header>']
-    groups = {}
-    for bullet in ordered_resume_bullets(active_bullets(run)):
-        groups.setdefault(bullet["section"], {}).setdefault(bullet["source"]["heading"], []).append(bullet)
-    for section, items in groups.items():
+    for section, items in resume_groups(run).items():
         resume.append(f"<section><h2>{esc(section)}</h2>")
         for heading, bullets in items.items():
             resume.append("<article>")
@@ -1114,7 +1135,8 @@ def resume_html(run):
     return ("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
             "<title>Resume</title><link rel='stylesheet' href='/resume.css'>"
             "<script src='/print.js' defer></script><body><div class='toolbar'>"
-            "<button id='print' disabled>Print / Save PDF</button><p id='print-status' role='status'>Preparing preview…</p></div>"
+            f"<button id='print' disabled>Print / Save PDF</button><a href='/docx/{esc(run.get('id', ''))}'>Download Word (.docx)</a>"
+            "<p id='print-status' role='status'>Preparing preview…</p></div>"
             "<main id='resume'>" + "".join(resume) + "</main></body></html>")
 
 
@@ -1131,7 +1153,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
         def log_message(self, *_args):
             pass
 
-        def send(self, status, data, media_type="application/json; charset=utf-8"):
+        def send(self, status, data, media_type="application/json; charset=utf-8", filename=None):
             if media_type.startswith("application/json"):
                 data = json.dumps(data, ensure_ascii=False)
             if isinstance(data, str):
@@ -1139,6 +1161,8 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
             self.send_response(status)
             self.send_header("Content-Type", media_type)
             self.send_header("Content-Length", str(len(data)))
+            if filename:
+                self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -1207,18 +1231,24 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                             "stale": bool(confirmation and len(matches) != 1),
                         })
                     self.send(200, {"bullets": candidates, "evidence": records})
-                elif route.startswith(("/api/runs/", "/print/")) and valid_id.fullmatch(route.split("/")[-1]):
+                elif route.startswith(("/api/runs/", "/print/", "/docx/")) and valid_id.fullmatch(route.split("/")[-1]):
                     run = library.read(f"runs/{route.split('/')[-1]}.json")
                     if not run:
                         self.send(404, {"error": "Resume not found."})
                     elif route.startswith("/api/"):
                         self.send(200, run)
                     elif not run["approved"]:
-                        self.send(409, {"error": "Review and approve the draft before printing."})
+                        self.send(409, {"error": "Review and approve the draft before exporting."})
+                    elif route.startswith("/docx/"):
+                        self.send(200, resume_word(run),
+                                  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                  filename="pursuit-kit-resume.docx")
                     else:
                         self.send(200, resume_html(run), "text/html; charset=utf-8")
                 else:
                     self.send(404, {"error": "Page not found."})
+            except UserError as exc:
+                self.send(400, {"error": str(exc)})
             except (ValueError, OSError):
                 self.send(500, {"error": "Could not read the local workspace."})
 
@@ -1314,6 +1344,18 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                     notes = [row for row in evidence(library.profile()["career"]) if draft_eligible(row)]
                     brief, _ = match_job(job, notes)
                     response = {"requirements": display_job_brief(brief, notes)}
+                elif route == "/api/harness/context":
+                    job, _ = self.job_input(payload)
+                    records = [row for row in evidence(library.profile()["career"]) if draft_eligible(row)]
+                    brief, ranked = match_job(job, records)
+                    local = {bullet["section"] for bullet in profile_sections(ranked)}
+                    writing = [row for row in ranked if section_for_source(row) not in local]
+                    response = {
+                        "job": job, "requirements": display_job_brief(brief, records),
+                        "locallySuppliedSections": sorted(local),
+                        "evidence": [{**record, "section": section_for_source(record)}
+                                     for record in model_evidence(writing, brief) if section_for_source(record)],
+                    }
                 elif route == "/api/generate":
                     if not generating.acquire(blocking=False):
                         raise UserError("A draft is already running. Wait for it to finish.")
@@ -1548,15 +1590,20 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                 reused, skipped = select_reusable_bullets(job, role, writing_notes, approved, history_choice, safe_refs, preferred)
             reserved_ids = {bullet["source"]["id"] for bullet in reused}
             generated, usage, issues = [], {}, []
+            agent_draft = payload.get("agentDraft")
+            if "agentDraft" in payload and not isinstance(agent_draft, dict):
+                raise UserError("Supply a draft JSON object with a bullets list.")
             has_comments = any(item.get("comment") or item.get("action") == "prioritize" for item in included)
-            if candidate_notes and (has_comments or reserved_ids != {row["id"] for row in writing_notes}):
-                if not key:
+            if agent_draft is not None or (candidate_notes and (has_comments or reserved_ids != {row["id"] for row in writing_notes})):
+                if agent_draft is None and not key:
                     raise UserError("Save your OpenCode Go key in Settings first.")
                 try:
-                    output, usage = model_call(
-                        key, model, job, candidate_notes, reference, role, reused=reused, brief=brief,
-                        local_sections=local_sections,
-                    )
+                    output = agent_draft
+                    if output is None:
+                        output, usage = model_call(
+                            key, model, job, candidate_notes, reference, role, reused=reused, brief=brief,
+                            local_sections=local_sections,
+                        )
                     generated = validate_draft(output, candidate_notes, allow_empty=bool(reused or local_bullets),
                                                local_sections=local_sections)
                 except DraftEvidenceError as exc:
@@ -1583,7 +1630,8 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                 ]
             run = {"id": uuid4().hex, "label": title or role, "created": datetime.now(timezone.utc).isoformat(),
                    "job": job, "url": url, "role": role, "contact": {key: profile[key] for key in PROFILE_FIELDS},
-                   "model": model, "usage": usage, "bullets": bullets, "approved": False, "revision": 0,
+                   "model": "External AI client" if agent_draft is not None else model,
+                   "usage": usage, "bullets": bullets, "approved": False, "revision": 0,
                    "requirements": display_job_brief(brief, draft_records),
                    "draftOptions": {"reference": ref_id, "reuseHistory": history_choice, "reuseSafeList": use_safe_list}}
             if history_choice or use_safe_list:

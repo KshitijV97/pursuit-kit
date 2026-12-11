@@ -1,6 +1,8 @@
+import io
 import json
 import tempfile
 import unittest
+import zipfile
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
@@ -49,9 +51,11 @@ class TestWorkflow(unittest.TestCase):
         try:
             conn.request(method, path, body=json.dumps(payload).encode() if payload is not None else None, headers=headers)
             response = conn.getresponse()
-            contents = response.read().decode()
+            contents = response.read()
             if response.headers.get_content_type() == "application/json":
                 contents = json.loads(contents)
+            elif response.headers.get_content_type().startswith("text/"):
+                contents = contents.decode()
             return response.status, contents
         finally:
             conn.close()
@@ -59,6 +63,35 @@ class TestWorkflow(unittest.TestCase):
     def setup_profile(self):
         self.assertEqual(self.request("POST", "/api/profile", PROFILE)[0], 200)
         self.assertEqual(self.request("POST", "/api/settings", {"model": "glm-5.3-flash", "key": "fake-key"})[0], 200)
+
+    def test_external_draft_uses_no_provider_key_and_exports_approved_word_content(self):
+        career = PROFILE["career"] + "\n- Built a dashboard to track failed production releases."
+        self.assertEqual(self.request("POST", "/api/profile", {**PROFILE, "career": career})[0], 200)
+        status, context = self.request("POST", "/api/harness/context", {"job": JOB})
+        self.assertEqual(status, 200)
+        self.assertTrue(context["evidence"])
+        dashboard = context["evidence"][-1]
+        proposed = {"bullets": [*OUTPUT["bullets"], sourced(dashboard, dashboard["evidence"])]}
+        status, run = self.request("POST", "/api/generate", {
+            "job": JOB, "role": "Software Engineering", "agentDraft": proposed,
+        })
+        self.assertEqual(status, 200, run)
+        self.assertEqual(self.model_calls, [])
+        route = "/docx/" + run["id"]
+        self.assertEqual(self.request("GET", route)[0], 409)
+        status, run = self.request("POST", "/api/runs/bullet", {
+            "id": run["id"], "revision": run["revision"], "index": 1, "action": "remove",
+        })
+        self.assertEqual(status, 200, run)
+        self.assertEqual(self.request("POST", "/api/approve", {"id": run["id"], "revision": run["revision"]})[0], 200)
+        status, data = self.request("GET", route)
+        self.assertEqual(status, 200)
+        with zipfile.ZipFile(io.BytesIO(data)) as document:
+            xml = document.read("word/document.xml").decode()
+            self.assertIn(run["bullets"][0]["text"], xml)
+            self.assertNotIn(run["bullets"][1]["text"], xml)
+            self.assertIn('w:val="ListBullet"', xml)
+            self.assertIn("linkedin.com/in/example", document.read("word/_rels/document.xml.rels").decode())
 
     def test_profile_references_three_job_inputs_and_approval(self):
         self.setup_profile()

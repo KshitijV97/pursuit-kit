@@ -229,7 +229,10 @@ async function refresh(initial = false) {
       print.target = "_blank";
       print.rel = "noopener";
       print.setAttribute("aria-label", `Print or save PDF for ${item.label}`);
-      controls.append(reuse, print);
+      const word = node("a", "Download Word (.docx)", "button secondary");
+      word.href = `/docx/${item.id}`;
+      word.setAttribute("aria-label", `Download Word for ${item.label}`);
+      controls.append(reuse, print, word);
     }
     row.append(controls);
     history.append(row);
@@ -476,6 +479,9 @@ function showRun(run, focus = true) {
   const print = select("print-link");
   print.hidden = !run.approved;
   print.href = `/print/${run.id}`;
+  const word = select("docx-link");
+  word.hidden = !run.approved;
+  word.href = `/docx/${run.id}`;
   if (run.issues?.length) showEvidenceIssues(run.issues, run);
   else if (focus) review.focus();
 }
@@ -890,7 +896,7 @@ select("approve")?.addEventListener("click", async () => {
       select("print-link").focus();
     }
     await refresh();
-    message("Resume approved. Open the printable version to save a PDF.");
+    message("Resume approved. Download Word or open the printable version to save a PDF.");
   } catch (error) {
     message(error.message, true);
   } finally {

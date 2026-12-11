@@ -42,17 +42,21 @@ stateDiagram-v2
     state "Proposals need review" as Flagged
     state "Approved" as Approved
     state "PDF export" as PDF
+    state "Word export" as Word
     [*] --> Draft: verified bullets available
     Draft --> Flagged: another proposal fails
     Flagged --> Draft: fix or discard flagged proposals
     Draft --> Draft: edit, shorten, remove, or restore a bullet
     Draft --> Approved: review and approve
     Approved --> PDF: print or save from browser
+    Approved --> Word: download editable document
     Approved --> Draft: create a separate editable copy
 ```
 
 The app checks each proposed bullet's citation, recognized technologies, numbers and what they count, links, and common wording problems. Education and Skills come from the profile. If a proposal fails, use **Fix proposal** to change just that sentence and choose its evidence. Optional shortening sends one bullet and one note to the model, then shows a suggestion you can accept or edit. Other bullets stay saved.
 
 Each saved draft change advances its revision. Approval applies to the exact revision you reviewed. Removed bullets stay available to restore in a draft and stay out of the PDF. An approved resume remains available in History and can be copied into a separate editable draft.
+
+PDF and Word use the same approved run, grouping, and bullet ordering. Word uses native paragraphs, headings, lists, and hyperlinks. An [AI client](ai-clients.md) can also supply cited bullets through the local CLI. The usual validation and browser approval still apply.
 
 Experience is ordered by date. Drafting gives relevant evidence room across two pages and limits each role, project, or hackathon to four bullets. Sparse resumes fit on one page. PDF project titles link to project websites and repository URLs remain visible as text. For student postings, the app preserves the newest eligible postsecondary entry from the profile.
