@@ -604,6 +604,7 @@ async function openBulletEditor(run, target, row, trigger) {
       save.disabled = shorten.disabled = cancel.disabled = true;
       result.textContent = suggest ? "Checking a shorter version against this note…" : "Checking the wording against this note…";
       const payload = { ...request, text: wording.value, sourceId: note.value, action: "save" };
+      if (!suggest) wording.readOnly = note.disabled = true;
       try {
         const response = await api(suggest ? "/api/runs/shorten-bullet" : "/api/runs/bullet", payload);
         if (!form.isConnected) return;
@@ -626,6 +627,7 @@ async function openBulletEditor(run, target, row, trigger) {
         result.focus();
       } finally {
         save.disabled = shorten.disabled = cancel.disabled = false;
+        if (!suggest) wording.readOnly = note.disabled = false;
       }
     }
     row.append(form);
