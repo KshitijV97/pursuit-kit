@@ -12,6 +12,9 @@ a { color: #111; overflow-wrap: anywhere; }
 button { font: inherit; padding: .35rem .6rem; }
 .toolbar { display: flex; align-items: center; gap: .7rem; margin-bottom: .9rem; }
 .project-links { font-size: .92em; }
+.spacious { line-height: 1.36; }
+.spacious li { margin: .24rem 0; }
+.spacious h2 { margin-top: .85rem; }
 .compact { font-size: 9.5pt; line-height: 1.2; }
 .compact h1 { font-size: 20pt; }
 .compact h2 { font-size: 11.5pt; margin-top: .47rem; }

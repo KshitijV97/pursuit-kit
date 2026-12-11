@@ -33,6 +33,10 @@ details { margin-top: .8rem; }
 .records li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid #dce6e6; overflow-wrap: anywhere; }
 .claim { border-top: 1px solid #b8c9cd; padding: .75rem 0; overflow-wrap: anywhere; }
 .claim p { margin-bottom: .3rem; }
+.claim.removed { background: #f4f7f7; }
+.claim.removed h3 { color: #4a6267; }
+.bullet-editor { grid-column: 1 / -1; border: 1px solid #a2c5c8; border-radius: .45rem; background: #f3f8f8; padding: .85rem; }
+.bullet-editor-status:empty { display: none; }
 .actions { display: flex; gap: .55rem; flex-wrap: wrap; margin-top: .75rem; }
 #notice { margin-top: .75rem; padding: .4rem .65rem; color: #205753; }
 #notice:empty, #error-links:empty { display: none; }

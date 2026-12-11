@@ -28,10 +28,12 @@ class BrowserAcceptance(unittest.TestCase):
         self.proposal = "Built a Python scheduler for 3 services."
         self.model_gate = None
         self.checked_key = []
+        self.shortened = []
         checker = patch("app.check_go_key", side_effect=self.fake_key_check)
         checker.start()
         self.addCleanup(checker.stop)
-        self.server = new_server(0, self.root, model_call=self.fake_model, job_fetch=self.fake_job_link)
+        self.server = new_server(0, self.root, model_call=self.fake_model, job_fetch=self.fake_job_link,
+                                 shorten_call=self.fake_shortener)
         self.addCleanup(self.server.server_close)
         thread = Thread(target=self.server.serve_forever, daemon=True)
         thread.start()
@@ -57,6 +59,10 @@ class BrowserAcceptance(unittest.TestCase):
     def fake_key_check(self, key):
         self.checked_key.append(key)
         return ["weekly"] if key == "fixture-key" else []
+
+    def fake_shortener(self, key, model, wording, source):
+        self.shortened.append((wording, source["evidence"]))
+        return "Built a Python scheduler for 3 services."
 
     def fake_job_link(self, url):
         if url != "https://example.test/jobs/platform":
@@ -103,7 +109,7 @@ class BrowserAcceptance(unittest.TestCase):
             link.click()
         printable = info.value
         expect(printable.get_by_role("heading", name="Release Monitoring Dashboard")).to_be_visible()
-        expect(printable.get_by_role("link", name="GitHub", exact=True)).to_have_attribute(
+        expect(printable.get_by_role("link", name="https://github.com/example/releases", exact=True)).to_have_attribute(
             "href", "https://github.com/example/releases")
         expect(printable.get_by_text("1 page · US Letter")).to_be_visible()
         pdf = printable.pdf(prefer_css_page_size=True)
@@ -111,6 +117,52 @@ class BrowserAcceptance(unittest.TestCase):
         self.assertIn(b"https://releases.example.test", pdf)
         self.page.reload()
         expect(self.page.get_by_role("button", name="Open Example Platform")).to_be_visible()
+        self.assertEqual(self.page_errors, [])
+
+    def test_edits_shortens_restores_and_exports_a_revised_resume(self):
+        self.save_profile_and_key()
+        original = "Built a scheduler using Python that handles scheduling for 3 services."
+        shortened = "Built a Python scheduler for 3 services."
+        self.proposal = original
+        self.page.get_by_label("Company and role").fill("Platform draft")
+        self.page.get_by_label("Job description", exact=True).fill(JOB)
+        self.page.get_by_role("button", name="Generate draft").click()
+        expect(self.page.get_by_role("heading", name="Review resume")).to_be_visible()
+        self.page.get_by_role("button", name="Edit bullet 1", exact=True).click()
+        editor = self.page.locator(".bullet-editor")
+        expect(editor.get_by_label("Bullet wording")).to_have_value(original)
+        expect(editor.get_by_text("Built a scheduler for 3 services using Python.", exact=True)).to_be_visible()
+        editor.get_by_role("button", name="Suggest shorter wording").click()
+        expect(editor.get_by_label("Bullet wording")).to_have_value(shortened)
+        expect(self.page.locator("#review-bullet-0").get_by_text(original, exact=True)).to_be_visible()
+        editor.get_by_role("button", name="Save bullet").click()
+        expect(self.page.locator("#review-bullet-0").get_by_text(shortened, exact=True)).to_be_visible()
+        self.page.get_by_role("button", name="Restore original bullet 1").click()
+        expect(self.page.locator("#review-bullet-0").get_by_text(original, exact=True)).to_be_visible()
+        self.page.get_by_role("button", name="Edit bullet 1", exact=True).click()
+        editor.get_by_label("Bullet wording").fill(shortened)
+        editor.get_by_role("button", name="Save bullet").click()
+        expect(editor).to_have_count(0)
+        expect(self.page.locator("#review-bullet-0").get_by_text(shortened, exact=True)).to_be_visible()
+        self.page.get_by_role("button", name="Remove bullet 2", exact=True).click()
+        expect(self.page.get_by_text("Removed from this draft.", exact=True)).to_be_visible()
+        self.page.get_by_role("button", name="Restore bullet 2", exact=True).click()
+        expect(self.page.get_by_text("Removed from this draft.", exact=True)).to_have_count(0)
+        self.page.get_by_role("button", name="Remove bullet 2", exact=True).click()
+        expect(self.page.get_by_text("Removed from this draft.", exact=True)).to_be_visible()
+        self.page.get_by_role("button", name="Approve resume").click()
+        with self.page.expect_popup() as info:
+            self.page.get_by_role("link", name="Open printable resume").click()
+        printable = info.value
+        expect(printable.get_by_text(shortened, exact=True)).to_be_visible()
+        expect(printable.get_by_text(original, exact=True)).to_have_count(0)
+        expect(printable.get_by_role("heading", name="Projects")).to_have_count(0)
+        self.assertTrue(printable.pdf(prefer_css_page_size=True).startswith(b"%PDF-"))
+        self.page.get_by_role("button", name="Create editable copy").click()
+        expect(self.page.get_by_role("button", name="Approve resume")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Open revised copy of Platform draft")).to_be_visible()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.shortened, [(original, "Built a scheduler for 3 services using Python.")])
         self.assertEqual(self.page_errors, [])
 
     def test_matches_job_requirements_before_drafting_and_links_held_evidence(self):
@@ -182,7 +234,7 @@ class BrowserAcceptance(unittest.TestCase):
             self.page.get_by_role("link", name="Open printable resume").click()
         printable = info.value
         expect(printable.get_by_text("Built a Python scheduler for 3 services.", exact=True)).to_be_visible()
-        expect(printable.get_by_role("link", name="GitHub", exact=True)).to_have_attribute(
+        expect(printable.get_by_role("link", name="https://github.com/example/releases", exact=True)).to_have_attribute(
             "href", "https://github.com/example/releases")
         self.assertTrue(printable.pdf(prefer_css_page_size=True).startswith(b"%PDF-"))
         self.assertEqual(len(self.calls), 1)

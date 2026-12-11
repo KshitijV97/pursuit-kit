@@ -50,6 +50,11 @@ CRITERIA = {
         API + "test_requirement_comments_and_actions_persist_and_change_what_the_model_sees",
         BROWSER + "test_generation_errors_focus_the_top_and_explain_what_to_do",
     ]),
+    "AC11": ("Edit, shorten, remove, restore, and safely approve individual bullets", [
+        API + "test_revisions_keep_approved_originals_and_reject_stale_edits_and_approval",
+        API + "test_repairs_one_proposal_with_the_selected_note_and_keeps_other_bullets",
+        BROWSER + "test_edits_shortens_restores_and_exports_a_revised_resume",
+    ]),
 }
 SANITY = (
     CRITERIA["AC01"][1][0],
@@ -58,6 +63,7 @@ SANITY = (
     CRITERIA["AC08"][1][-1],
     CRITERIA["AC09"][1][-1],
     CRITERIA["AC10"][1][-1],
+    CRITERIA["AC11"][1][-1],
 )
 
 

@@ -29,11 +29,20 @@ On Windows, try `py -3 app.py` if `python3` is unavailable. The app opens at [ht
 - **Confirm the evidence.** Beside a safe-list resume, choose **Confirm evidence**. The app joins wrapped PDF lines into bullets. Pick a bullet, edit its wording if needed, and choose the career note that supports what you did and the result. A confirmation applies to that wording and note. If the note changes, confirm it again.
 - **Check what carried over.** Review shows the origin and current note for each reused bullet. The app can reuse an exact, unique evidence match without confirmation. When a new proposal fails a check, verified bullets remain saved. Discard the flagged proposals or correct the facts and generate again before approving.
 
+## Edit and approve a resume
+
+1. Open a draft from **History** or generate a new one. Use **Edit** next to a bullet to change its wording or choose the note that supports it. Expand **Related job requirements** to see what that bullet helps address.
+2. Shorten the sentence yourself or choose **Suggest shorter wording**. This optional request sends only the bullet and its selected note to OpenCode Go. Review the suggestion before clicking **Save bullet**.
+3. Use **Restore original** to undo a wording edit. **Remove** takes a bullet out of the draft, and **Restore** adds it back in its original position. Use **Fix proposal** to correct and recheck a flagged bullet individually.
+4. Click **Approve resume**, then **Open printable resume** to save the reviewed version as a PDF. To edit an approved resume, choose **Create editable copy**. Both versions stay in History.
+
 ### What counts as marketable wording
 
 Pursuit Kit leads with relevant work and uses language an engineering hiring manager can understand. A strong bullet names what you did, what system or problem you worked on, and a result when the notes support it. The job description informs which facts to highlight. Keep genuine technical keywords, and use ownership verbs and numbers only when the career note supports them. For example, “Tuned SQL queries and added covering indexes to reduce I/O” tells the reader more than “Responsible for cutting-edge database optimization.”
 
 Degrees, dates, coursework, and skills come directly from the applicable profile notes. Google Cloud work can demonstrate cloud skills that transfer to an Azure role. The draft describes the platform and work you actually used.
+
+The generator aims for two pages when it has enough relevant evidence and keeps sparse resumes to one page. It favors up to four reasonably sized bullets per role, project, or hackathon. In the PDF, a project's title links to its website when available, and repository URLs appear as visible text beside the project.
 
 ## Career notes example
 
