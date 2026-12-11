@@ -44,11 +44,15 @@ stateDiagram-v2
     state "PDF export" as PDF
     [*] --> Draft: verified bullets available
     Draft --> Flagged: another proposal fails
-    Flagged --> Draft: discard flagged proposals
+    Flagged --> Draft: fix or discard flagged proposals
+    Draft --> Draft: edit, shorten, remove, or restore a bullet
     Draft --> Approved: review and approve
     Approved --> PDF: print or save from browser
+    Approved --> Draft: create a separate editable copy
 ```
 
-The app checks each proposed bullet's citation, recognized technologies, numbers and what they count, links, and common wording problems. It flags clear mismatches in ownership. Education and Skills are assembled from their source notes, so the model does not have to cite a degree heading and coursework as one quote or combine unrelated skill lists. If a proposal fails, a summary receives focus at the top and links to the details. The draft keeps the bullets that passed. Resolve or discard the flagged proposals before approving.
+The app checks each proposed bullet's citation, recognized technologies, numbers and what they count, links, and common wording problems. Education and Skills come from the profile. If a proposal fails, use **Fix proposal** to change just that sentence and choose its evidence. Optional shortening sends one bullet and one note to the model, then shows a suggestion you can accept or edit. Other bullets stay saved.
+
+Each saved draft change advances its revision. Approval applies to the exact revision you reviewed. Removed bullets stay available to restore in a draft and stay out of the PDF. An approved resume remains available in History and can be copied into a separate editable draft.
 
 Experience is ordered by date. Approved project titles and links carry through to the one- or two-page PDF. For student postings, the app preserves the newest eligible postsecondary entry from the profile.

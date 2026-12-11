@@ -76,7 +76,7 @@ class TestWorkflow(unittest.TestCase):
             self.assertEqual(status, 200, draft)
             route = "/print/" + draft["id"]
             self.assertEqual(self.request("GET", route)[0], 409)
-            self.assertEqual(self.request("POST", "/api/approve", {"id": draft["id"]})[0], 200)
+            self.assertEqual(self.request("POST", "/api/approve", {"id": draft["id"], "revision": 0})[0], 200)
             status, rendered = self.request("GET", route)
             self.assertEqual(status, 200)
             self.assertIn("Built a Python scheduler for 3 services.", rendered)
@@ -215,7 +215,7 @@ class TestWorkflow(unittest.TestCase):
         _, prior = self.request("POST", "/api/generate", {**job, "label": "Prior job"})
         old_id = prior["id"]
         self.assertEqual(self.request("POST", "/api/generate", {**job, "reuseHistory": old_id})[0], 400)
-        self.assertEqual(self.request("POST", "/api/approve", {"id": old_id})[0], 200)
+        self.assertEqual(self.request("POST", "/api/approve", {"id": old_id, "revision": 0})[0], 200)
         self.assertEqual(self.request("POST", "/api/profile", {
             **PROFILE, "career": "\n".join(career.splitlines()[:2] + [""] + career.splitlines()[2:]),
             "careerRevision": self.request("GET", "/api/state")[1]["profileRevision"],
@@ -279,7 +279,7 @@ class TestWorkflow(unittest.TestCase):
         self.setup_profile()
         job = {"job": JOB, "role": "Software Engineering"}
         _, prior = self.request("POST", "/api/generate", job)
-        self.assertEqual(self.request("POST", "/api/approve", {"id": prior["id"]})[0], 200)
+        self.assertEqual(self.request("POST", "/api/approve", {"id": prior["id"], "revision": 0})[0], 200)
         status, unrelated = self.request("POST", "/api/generate", {
             **job, "job": "Design network firewall policies and operate Linux routers.", "reuseHistory": prior["id"],
         })
@@ -325,7 +325,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertEqual({item["label"] for item in run["bullets"][3]["project_links"]}, {"GitHub", "Website"})
         self.assertEqual(run["bullets"][3]["display_title"], "Model Serving and Monitoring Dashboard")
         self.assertEqual(run["bullets"][4]["display_title"], "Model Deployment Parity Tests")
-        self.assertEqual(self.request("POST", "/api/approve", {"id": run["id"]})[0], 200)
+        self.assertEqual(self.request("POST", "/api/approve", {"id": run["id"], "revision": 0})[0], 200)
         status, html = self.request("GET", "/print/" + run["id"])
         self.assertEqual(status, 200)
         self.assertLess(html.index("Current role"), html.index("Recent role"))
@@ -351,6 +351,68 @@ class TestWorkflow(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("only education", problem["error"])
         self.assertEqual(self.model_calls, [])
+
+    def test_revisions_keep_approved_originals_and_reject_stale_edits_and_approval(self):
+        self.setup_profile()
+        status, draft = self.request("POST", "/api/generate", {"job": JOB, "role": "Software Engineering"})
+        self.assertEqual(status, 200, draft)
+        spec = {"id": draft["id"], "revision": 0}
+        status, original = self.request("POST", "/api/approve", spec)
+        self.assertEqual(status, 200, original)
+        print_original = self.request("GET", "/print/" + draft["id"])[1]
+        self.assertEqual(self.request("POST", "/api/runs/bullet", {
+            **spec, "action": "remove", "index": 0,
+        })[0], 409)
+        status, copy = self.request("POST", "/api/runs/revise", {**spec, "revision": original["revision"]})
+        self.assertEqual(status, 200, copy)
+        self.assertFalse(copy["approved"])
+        self.assertEqual(copy["revisedFrom"], draft["id"])
+        spec = {"id": copy["id"], "revision": copy["revision"], "index": 0}
+        source_id = copy["bullets"][0]["source"]["id"]
+        status, rejected = self.request("POST", "/api/runs/bullet", {
+            **spec, "action": "save", "sourceId": source_id, "text": "Built a Python scheduler for 5 services.",
+        })
+        self.assertEqual(status, 400, rejected)
+        self.assertIn("5", rejected["error"])
+        edited_text = "Built a scheduler in Python for 3 services."
+        change = {**spec, "action": "save", "sourceId": source_id, "text": edited_text}
+        status, edited = self.request("POST", "/api/runs/bullet", change)
+        self.assertEqual(status, 200, edited)
+        self.assertEqual(self.request("POST", "/api/runs/bullet", change)[0], 409)
+        self.assertEqual(self.request("POST", "/api/approve", spec)[0], 409)
+        status, removed = self.request("POST", "/api/runs/bullet", {**spec, "revision": edited["revision"], "action": "remove"})
+        self.assertEqual(status, 200, removed)
+        self.assertTrue(removed["bullets"][0]["removed"])
+        self.assertEqual(self.request("POST", "/api/approve", {**spec, "revision": removed["revision"]})[0], 400)
+        status, restored = self.request("POST", "/api/runs/bullet", {**spec, "revision": removed["revision"], "action": "restore"})
+        self.assertEqual(status, 200, restored)
+        self.assertEqual(restored["bullets"][0]["text"], edited_text)
+        self.assertEqual(self.request("GET", "/print/" + copy["id"])[0], 409)
+        self.assertEqual(self.request("POST", "/api/approve", {**spec, "revision": restored["revision"]})[0], 200)
+        self.assertIn(edited_text, self.request("GET", "/print/" + copy["id"])[1])
+        self.assertEqual(self.request("GET", "/print/" + draft["id"])[1], print_original)
+
+    def test_repairs_one_proposal_with_the_selected_note_and_keeps_other_bullets(self):
+        career = PROFILE["career"] + "\n- Migrated a deployment pipeline to Jenkins."
+        self.assertEqual(self.request("POST", "/api/profile", {**PROFILE, "career": career})[0], 200)
+        self.assertEqual(self.request("POST", "/api/settings", {"model": "glm-5.3-flash", "key": "fake"})[0], 200)
+        records = evidence(career)
+        self.output = {"bullets": OUTPUT["bullets"] + [sourced(records[1], "Migrated 7 deployment pipelines to Jenkins.")]}
+        status, run = self.request("POST", "/api/generate", {"job": JOB, "role": "Software Engineering"})
+        self.assertEqual(status, 200, run)
+        original = run["bullets"][0]
+        spec = {"id": run["id"], "revision": 0, "proposal": run["issues"][0]["bullet"]}
+        status, editor = self.request("POST", "/api/runs/bullet-editor", spec)
+        self.assertEqual(status, 200, editor)
+        self.assertEqual(editor["sourceId"], records[1]["id"])
+        status, updated = self.request("POST", "/api/runs/bullet", {
+            **spec, "action": "save", "sourceId": records[1]["id"], "text": "Moved a deployment pipeline to Jenkins.",
+        })
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(updated["issues"], [])
+        self.assertEqual(updated["bullets"][0], original)
+        self.assertTrue(any(b.get("edited") for b in updated["bullets"]))
+        self.assertEqual(len(self.model_calls), 1)
 
     def test_local_auth_and_bad_inputs_are_rejected(self):
         self.assertEqual(self.request("GET", "/api/state", host="local.attacker.test")[0], 403)
