@@ -42,6 +42,8 @@ Pursuit Kit leads with relevant work and uses language an engineering hiring man
 
 Degrees, dates, coursework, and skills come directly from the applicable profile notes. Google Cloud work can demonstrate cloud skills that transfer to an Azure role. The draft describes the platform and work you actually used.
 
+The generator aims for two pages when it has enough relevant evidence and keeps sparse resumes to one page. It favors up to four reasonably sized bullets per role, project, or hackathon. In the PDF, a project's title links to its website when available, and repository URLs appear as visible text beside the project.
+
 ## Career notes example
 
 ```markdown

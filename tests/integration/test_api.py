@@ -163,7 +163,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("May 2028 (expected)", education["source"]["heading"])
         self.assertEqual(education["text"], "Coursework in applied machine learning.")
         self.assertEqual({b["text"] for b in run["bullets"] if b["section"] == "Skills"},
-                         {"Infrastructure — Terraform, Docker, Kubernetes.", "Languages — Python, React, TypeScript."})
+                         {"Infrastructure · Terraform, Docker, Kubernetes.", "Languages · Python, React, TypeScript."})
 
     def test_requirement_comments_and_actions_persist_and_change_what_the_model_sees(self):
         career = PROFILE["career"] + "\n- Built Terraform modules for network automation."
@@ -330,9 +330,9 @@ class TestWorkflow(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertLess(html.index("Current role"), html.index("Recent role"))
         self.assertLess(html.index("Recent role"), html.index("Older role"))
-        self.assertIn('<a href="https://github.com/example/serve">GitHub</a>', html)
-        self.assertIn('<a href="https://serve.example.test">Website</a>', html)
-        self.assertIn('<a href="https://github.com/example/parity">GitHub</a>', html)
+        self.assertIn('<a href="https://github.com/example/serve">https://github.com/example/serve</a>', html)
+        self.assertIn('<h3><a href="https://serve.example.test">Model Serving and Monitoring Dashboard</a></h3>', html)
+        self.assertIn('<a href="https://github.com/example/parity">https://github.com/example/parity</a>', html)
 
     def test_profile_blocks_accidental_replacement_and_stale_tabs(self):
         self.setup_profile()

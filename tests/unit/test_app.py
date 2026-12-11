@@ -42,10 +42,13 @@ class TestEvidence(unittest.TestCase):
             "# Education\n## Bachelor of Engineering — 2017 – 2021\n- Graduated with distinction.\n"
             "## Master of Engineering — 2025 – 2027 (expected)\n- Coursework in distributed systems."
         )
-        work, = evidence("# Work\n## Engineer\n- Built the billing platform.")
-        full = [{"section": "Experience", "text": f"Accomplishment {i}", "source": work} for i in range(16)]
-        actual = app.complete_core_sections(full, [work, *records], "Software Engineer Intern")
-        self.assertEqual(len(actual), 16)
+        work = evidence("# Work\n" + "\n".join(
+            f"## Engineer {group}\n" + "\n".join(f"- Delivered billing improvement {n}." for n in range(4))
+            for group in range(6)
+        ))
+        full = [{"section": "Experience", "text": row["evidence"], "source": row} for row in work]
+        actual = app.complete_core_sections(full, [*work, *records], "Software Engineer Intern")
+        self.assertEqual(len(actual), app.MAX_BULLETS)
         self.assertEqual(actual[-1]["source"], records[-1])
         self.assertTrue(actual[-1]["from_profile"])
 
@@ -69,7 +72,7 @@ class TestEvidence(unittest.TestCase):
         records = evidence(PROFILE["career"])
         valid = sourced(records[0], "Built a Python scheduler for 3 services.")
         extra = sourced(records[0], "Invented a Python scheduler for 200 services.")
-        self.assertEqual(len(validate_draft({"bullets": [valid] * 16 + [extra]}, records)), 1)
+        self.assertEqual(len(validate_draft({"bullets": [valid] * app.MAX_BULLETS + [extra]}, records)), 1)
 
     def test_template_has_no_evidence_and_real_notes_do(self):
         self.assertEqual(evidence(CAREER_TEMPLATE), [])
@@ -360,10 +363,27 @@ class ResumeAssemblyTests(unittest.TestCase):
                          + "\n# Projects\n## Demo\n- Built a scheduler for the developer platform.")
         generated = [{"section": "Experience", "text": item["evidence"], "source": item} for item in notes[:-1]]
         result = app.complete_core_sections(generated, notes, JOB)
-        self.assertEqual(len(result), 16)
+        self.assertEqual(len(result), app.BULLETS_PER_GROUP + 1)
         self.assertEqual(result[-1]["section"], "Projects")
         self.assertTrue(result[-1]["from_profile"])
         self.assertEqual(result[-1]["text"], "Built a scheduler for the developer platform.")
+
+    def test_adds_directly_matched_notes_without_filling_space_with_unrelated_work(self):
+        notes = evidence(
+            "# Work\n## Engineer\n"
+            "- Built a platform for validating billing events before release.\n"
+            "- Built a Python scheduler to replay failed payment callbacks.\n"
+            "## Previous role\n- Led a migration of the public marketing site's CMS."
+        )
+        selected = [{"section": "Experience", "source": row, "text": row["evidence"]} for row in notes]
+        result = app.complete_core_sections(selected, notes, JOB)
+        self.assertEqual(len(result), 3)
+        notes.append({**notes[-1], "id": "ev_additional",
+                      "evidence": "Built a reconciler to compare payment events with ledger entries."})
+        notes.append({**notes[-1], "id": "ev_unrelated",
+                      "evidence": "Updated digital signage software in the building lobby."})
+        result = app.complete_core_sections(selected, notes, JOB, matched_ids={notes[-2]["id"]})
+        self.assertEqual([item["source"]["id"] for item in result], [row["id"] for row in notes[:-1]])
 
     def test_html_escapes_claims_and_contact_text_and_links_only_the_expected_destinations(self):
         run = {"contact": {**PROFILE, "name": "<script>candidate</script>", "contact": "x & y"},

@@ -109,7 +109,7 @@ class BrowserAcceptance(unittest.TestCase):
             link.click()
         printable = info.value
         expect(printable.get_by_role("heading", name="Release Monitoring Dashboard")).to_be_visible()
-        expect(printable.get_by_role("link", name="GitHub", exact=True)).to_have_attribute(
+        expect(printable.get_by_role("link", name="https://github.com/example/releases", exact=True)).to_have_attribute(
             "href", "https://github.com/example/releases")
         expect(printable.get_by_text("1 page · US Letter")).to_be_visible()
         pdf = printable.pdf(prefer_css_page_size=True)
@@ -234,7 +234,7 @@ class BrowserAcceptance(unittest.TestCase):
             self.page.get_by_role("link", name="Open printable resume").click()
         printable = info.value
         expect(printable.get_by_text("Built a Python scheduler for 3 services.", exact=True)).to_be_visible()
-        expect(printable.get_by_role("link", name="GitHub", exact=True)).to_have_attribute(
+        expect(printable.get_by_role("link", name="https://github.com/example/releases", exact=True)).to_have_attribute(
             "href", "https://github.com/example/releases")
         self.assertTrue(printable.pdf(prefer_css_page_size=True).startswith(b"%PDF-"))
         self.assertEqual(len(self.calls), 1)

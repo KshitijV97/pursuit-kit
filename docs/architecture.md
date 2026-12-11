@@ -55,4 +55,4 @@ The app checks each proposed bullet's citation, recognized technologies, numbers
 
 Each saved draft change advances its revision. Approval applies to the exact revision you reviewed. Removed bullets stay available to restore in a draft and stay out of the PDF. An approved resume remains available in History and can be copied into a separate editable draft.
 
-Experience is ordered by date. Approved project titles and links carry through to the one- or two-page PDF. For student postings, the app preserves the newest eligible postsecondary entry from the profile.
+Experience is ordered by date. Drafting gives relevant evidence room across two pages and limits each role, project, or hackathon to four bullets. Sparse resumes fit on one page. PDF project titles link to project websites and repository URLs remain visible as text. For student postings, the app preserves the newest eligible postsecondary entry from the profile.

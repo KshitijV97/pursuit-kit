@@ -42,7 +42,9 @@ ENDPOINT = GO_API + "/openai/v1/chat/completions"
 USER_AGENT = "PursuitKit/1.0"
 SECTIONS = ("Experience", "Projects", "Hackathons", "Skills", "Education", "Certifications")
 CORE_SECTIONS = {"Experience": 3, "Projects": 2, "Hackathons": 1}
-SECTION_BUDGET = {"Experience": 8, "Projects": 4, "Hackathons": 1, "Skills": 2, "Education": 2, "Certifications": 1}
+SECTION_BUDGET = {"Experience": 12, "Projects": 6, "Hackathons": 2, "Skills": 2, "Education": 2, "Certifications": 1}
+MAX_BULLETS = 24
+BULLETS_PER_GROUP = 4
 SOURCE_LINK = re.compile(r"(?<![\w/])(?:https?://|(?:www\.|github\.com/|gitlab\.com/))[^\s<>()]+", re.I)
 PROJECT_METADATA = re.compile(r"^(resume title|github(?: repo(?:sitory)?)?|repo(?:sitory)?|website|project website|live site|demo)\s*:\s*(.+)$", re.I)
 PROJECT_SECTIONS = ("Projects", "Hackathons")
@@ -667,7 +669,10 @@ def select_reusable_bullets(job, role, records, approved_runs, history_choice, s
 
 def generate_go(key, model, job, records, reference, role, reused=(), brief=(), local_sections=()):
     instructions = (
-        "Write a concise, single-column industry resume for the role focus supplied. "
+        "Write a single-column industry resume for the role focus supplied. Aim to fill two pages "
+        "when there is enough distinct, relevant evidence. Use one page when the evidence is sparse. "
+        "Prefer up to four reasonably sized bullets per role, project, or hackathon. Give important work "
+        "enough room for technical context and results. Avoid em dashes and use simple punctuation. "
         "Make the candidate marketable for this specific role within the limits of the recorded evidence. "
         "Give the first bullets in each role to the most relevant shipped work, demonstrated ownership, "
         "and concrete outcomes. Translate internal project jargon into familiar engineering language while "
@@ -711,17 +716,17 @@ def generate_go(key, model, job, records, reference, role, reused=(), brief=(), 
         "Return only JSON in this shape: "
         '{"bullets":[{"section":"Experience","id":"<copied ev_ identifier>",'
         '"source_excerpt":"<copied words from the evidence>","text":"<tailored bullet>"}]}. '
-        f"Use 1–16 bullets, at most 280 characters each, and sections from {', '.join(SECTIONS)}. "
+        f"Use up to {MAX_BULLETS} bullets of at most 280 characters each, and sections from {', '.join(SECTIONS)}. "
         "Order the sections and bullets by relevance and keep items of each section together."
     )
     if reused:
         instructions += (
             " The reserved evidence IDs already have approved wording. Write only complementary bullets "
-            f"using other evidence IDs, up to {16 - len(reused)} new bullets. Return an empty bullets list "
+            f"using other evidence IDs, up to {MAX_BULLETS - len(reused)} new bullets. Return an empty bullets list "
             "if no additions are warranted."
         )
     payload = {
-        "model": model, "max_tokens": 5000,
+        "model": model, "max_tokens": 6500,
         "messages": [{"role": "system", "content": instructions},
                      {"role": "user", "content": json.dumps({
                          "job": job, "role_focus": role,
@@ -860,7 +865,7 @@ def validate_draft(draft, records, allow_empty=False, local_sections=()):
     validated = []
     issues = []
     seen = set()
-    for index, bullet in enumerate(bullets[:16], 1):
+    for index, bullet in enumerate(bullets[:MAX_BULLETS], 1):
         if isinstance(bullet, dict) and bullet.get("section") in local_sections:
             continue
         wording = bullet.get("text") if isinstance(bullet, dict) else None
@@ -903,7 +908,7 @@ def validate_draft(draft, records, allow_empty=False, local_sections=()):
     return validated
 
 
-def complete_core_sections(bullets, records, job, allow_incomplete=False):
+def complete_core_sections(bullets, records, job, allow_incomplete=False, matched_ids=()):
     job_terms = set(re.findall(r"\b[\w+#.-]{3,}\b", job.casefold()))
     selected = list(bullets)
     used = {bullet["source"]["id"] for bullet in selected}
@@ -939,8 +944,41 @@ def complete_core_sections(bullets, records, job, allow_incomplete=False):
             if not any(bullet["section"] == "Education" and bullet["source"]["heading"] == education_heading
                        for bullet in selected):
                 selected.append({"section": "Education", "text": latest["evidence"], "source": latest, "from_profile": True})
-    ordered = ordered_resume_bullets(selected)
-    if len(ordered) <= 16:
+    def group(bullet):
+        return bullet["section"], bullet["source"]["heading"]
+
+    counts_by_group = Counter()
+    balanced = []
+    for bullet in sorted(selected, key=lambda item: "reused" not in item):
+        key = group(bullet)
+        if bullet["section"] in CORE_SECTIONS and counts_by_group[key] >= BULLETS_PER_GROUP:
+            continue
+        counts_by_group[key] += 1
+        balanced.append(bullet)
+    used = {bullet["source"]["id"] for bullet in balanced}
+    used_wording = {bullet["text"].casefold() for bullet in balanced}
+    sections = Counter(bullet["section"] for bullet in balanced)
+    # Use additional direct matches when they add distinct, readable accomplishments.
+    for row in records:
+        section = section_for_source(row)
+        key = section, row["heading"]
+        wording = row["evidence"]
+        if len(balanced) >= MAX_BULLETS:
+            break
+        if (section not in CORE_SECTIONS or sections[section] >= SECTION_BUDGET[section]
+                or counts_by_group[key] >= BULLETS_PER_GROUP or row["id"] not in matched_ids or row["id"] in used
+                or wording.casefold() in used_wording
+                or not 45 <= len(wording) <= 280
+                or not re.match(r"^(?:[A-Z][a-z]+ed|Built|Led|Ran|Wrote|Taught|Cut|Set up)\b", wording)
+                or claim_issue(wording, row)):
+            continue
+        balanced.append({"section": section, "text": wording, "source": row, "from_profile": True})
+        used.add(row["id"])
+        used_wording.add(wording.casefold())
+        sections[section] += 1
+        counts_by_group[key] += 1
+    ordered = ordered_resume_bullets(balanced)
+    if len(ordered) <= MAX_BULLETS:
         return ordered
     reserved = {index for index, bullet in enumerate(ordered) if "reused" in bullet}
     for section, minimum in CORE_SECTIONS.items():
@@ -953,14 +991,14 @@ def complete_core_sections(bullets, records, job, allow_incomplete=False):
     flexible = [index for index in range(len(ordered)) if index not in reserved]
     counts = Counter(ordered[index]["section"] for index in reserved)
     for index in flexible:
-        if len(reserved) == 16:
+        if len(reserved) == MAX_BULLETS:
             break
         section = ordered[index]["section"]
         if counts[section] < SECTION_BUDGET[section]:
             reserved.add(index)
             counts[section] += 1
     remaining = [index for index in flexible if index not in reserved]
-    return [ordered[index] for index in sorted(reserved | set(remaining[:16 - len(reserved)]))]
+    return [ordered[index] for index in sorted(reserved | set(remaining[:MAX_BULLETS - len(reserved)]))]
 
 
 def model_evidence(ranked, brief):
@@ -1059,11 +1097,16 @@ def resume_html(run):
         resume.append(f"<section><h2>{esc(section)}</h2>")
         for heading, bullets in items.items():
             resume.append("<article>")
-            title = bullets[0].get("display_title") or heading
+            title = (bullets[0].get("display_title") or heading).replace(" — ", " · ")
+            links = bullets[0].get("project_links", [])
+            website = next((link["url"] for link in links if link["label"] == "Website"), None)
             if title:
-                resume.append(f"<h3>{esc(title)}</h3>")
-            project_links = [f'<a href="{esc(safe_link(link["url"]))}">{esc(link["label"])}</a>'
-                             for link in bullets[0].get("project_links", [])]
+                title_text = esc(title)
+                if website:
+                    title_text = f'<a href="{esc(safe_link(website))}">{title_text}</a>'
+                resume.append(f"<h3>{title_text}</h3>")
+            project_links = [f'<a href="{esc(safe_link(link["url"]))}">{esc(link["url"] if link["label"] in ("GitHub", "Repository") else link["label"])}</a>'
+                             for link in links if link["url"] != website]
             if project_links:
                 resume.append('<p class="project-links">' + " · ".join(project_links) + "</p>")
             resume.append("<ul>" + "".join(f'<li>{with_links(bullet["text"])}</li>' for bullet in bullets) + "</ul></article>")
@@ -1390,7 +1433,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                 if action == "remove":
                     bullet["removed"] = True
                 elif action == "restore":
-                    if bullet.get("removed") and len(active_bullets(run)) >= 16:
+                    if bullet.get("removed") and len(active_bullets(run)) >= MAX_BULLETS:
                         raise UserError("Remove another bullet before restoring this one.")
                     if bullet.get("removed") and any(row["text"].casefold() == bullet["text"].casefold()
                                                      for row in active_bullets(run)):
@@ -1419,7 +1462,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                                            if key in entry["requirementIds"] or key in bullet.get("requirementIds", [])]
             attach_project_details([entry], evidence(library.profile()["career"]))
             if bullet is None:
-                if len(active_bullets(run)) >= 16:
+                if len(active_bullets(run)) >= MAX_BULLETS:
                     raise UserError("Remove another bullet before adding this proposal.")
                 run["bullets"].append(entry)
                 run["issues"] = [issue for issue in run["issues"] if issue["bullet"] != payload["proposal"]]
@@ -1526,8 +1569,14 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                     issues = [{"kind": "generation", "bullet": 0, "wording": "", "reason": str(exc)}]
                 generated = [bullet for bullet in generated if bullet["source"]["id"] not in reserved_ids]
                 generated.sort(key=lambda bullet: bullet["source"]["id"] not in prioritized)
-            bullets = attach_project_details(
-                complete_core_sections(reused + generated + local_bullets, ranked, job, allow_incomplete=bool(issues)), records)
+            matched_ids = {key for item in included if item["status"] == "direct" for key in item["evidenceIds"]}
+            bullets = complete_core_sections(reused + generated + local_bullets, ranked, job,
+                                             allow_incomplete=bool(issues), matched_ids=matched_ids)
+            for bullet in bullets:
+                if not bullet.get("reused"):
+                    separator = " · " if bullet["section"] == "Skills" else ", "
+                    bullet["text"] = bullet["text"].replace(" — ", separator)
+            bullets = attach_project_details(bullets, records)
             for bullet in bullets:
                 bullet["requirementIds"] = [
                     item["id"] for item in included if bullet["source"]["id"] in item["evidenceIds"]
