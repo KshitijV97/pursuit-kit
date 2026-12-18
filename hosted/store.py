@@ -1,5 +1,7 @@
 """Persistent state for the hosted service. Supabase Postgres in deployment."""
+from pathlib import Path
 from time import time
+from urllib.parse import urlsplit
 
 from sqlalchemy import JSON, ForeignKey, String, create_engine, text
 from sqlalchemy.orm import object_session, DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -59,6 +61,14 @@ class Grant(Base):
     refresh_until: Mapped[int] = mapped_column(index=True)
 
 
+def postgres_tls(url):
+    # Supabase's session pooler uses its own CA. Limit that trust to pooler connections.
+    host = urlsplit(url).hostname or ""
+    ca = Path(__file__).with_name("prod-ca-2021.crt")
+    root = str(ca) if host.endswith(".pooler.supabase.com") else "system"
+    return {"sslmode": "verify-full", "sslrootcert": root}
+
+
 def database(url):
     # The Supabase session pooler works on IPv4-only platforms.
     url = url.replace("postgresql://", "postgresql+psycopg://", 1)
@@ -67,7 +77,7 @@ def database(url):
         from sqlalchemy.pool import StaticPool
         options = {"poolclass": StaticPool, "connect_args": {"check_same_thread": False}}
     if url.startswith("postgresql+psycopg://"):
-        options["connect_args"] = {"sslmode": "verify-full", "sslrootcert": "system"}
+        options["connect_args"] = postgres_tls(url)
     engine = create_engine(url, **options)
     if engine.dialect.name == "postgresql":
         with engine.begin() as conn:

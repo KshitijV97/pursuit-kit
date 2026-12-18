@@ -8,6 +8,10 @@ Set `PURSUIT_OWNER_ID` to the single allowed Supabase Auth user UUID in the serv
 
 Use an isolated PostgreSQL login that owns the `pursuit_private` schema. Keep this schema outside Supabase's exposed schemas. Use the session pooler with verified TLS, a generated Fernet cookie key and the Supabase publishable key. Set each callback as described in [AI clients](ai-clients.md). Keep all deployment values in the service secret settings.
 
+### Session pooler TLS
+
+The app uses the [Supabase database CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) for hosts under `.pooler.supabase.com` and the system CA store for other PostgreSQL servers. Both use `verify-full`. Before the bundled certificate expires on April 26, 2031 or when Supabase rotates the CA, verify the replacement from **Database → Settings → SSL configuration**, update `hosted/prod-ca-2021.crt` and redeploy.
+
 ## Free-tier deployment
 
 Use a Render Free web service for the app and a Supabase Free project for PostgreSQL and Auth. Use the included Render HTTPS hostname. The Render filesystem is ephemeral, so hosted data lives in a private PostgreSQL schema. Free Render services can take about a minute to wake after inactivity. Open the website before connecting Claude or testing checkout. Supabase can pause after a week of inactivity. [Render free-tier limits](https://render.com/docs/free) · [Supabase Free limits](https://supabase.com/pricing)

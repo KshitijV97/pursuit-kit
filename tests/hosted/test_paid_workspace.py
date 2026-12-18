@@ -113,6 +113,15 @@ class HostedAcceptance(unittest.TestCase):
         signature = stripe.WebhookSignature._compute_signature(f"{stamp}.{raw}", self.settings.stripe_webhook)
         return self.client.post("/billing/webhook", content=raw, headers={"Stripe-Signature": f"t={stamp},v1={signature}"})
 
+    def test_tls_trust_is_limited_to_supabase_poolers(self):
+        import ssl
+        from hosted.store import postgres_tls
+        config = postgres_tls("postgresql+psycopg://test@aws-2-us-east-1.pooler.supabase.com:5432/postgres")
+        self.assertEqual(config["sslmode"], "verify-full")
+        self.assertTrue(ssl.create_default_context(cafile=config["sslrootcert"]).get_ca_certs())
+        self.assertEqual(postgres_tls("postgresql://pooler.supabase.com.example.org/data"),
+                         {"sslmode": "verify-full", "sslrootcert": "system"})
+
     def test_private_owner_needs_mfa_but_no_billing(self):
         from dataclasses import replace
         settings = replace(self.settings, owner_id=OWNER, stripe_key="", stripe_price="", stripe_webhook="")
