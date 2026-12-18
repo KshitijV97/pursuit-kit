@@ -1,4 +1,48 @@
-# Draft from an AI client
+# Use Pursuit Kit from chat
+
+The active chat model compares your evidence and writes the resume. Pursuit Kit retrieves excerpts, records your answers, validates the client's citations and saves a draft. It makes no separate AI request for these tools, even when an OpenCode Go key is saved. Client usage is subject to that client's account or configured provider. The connector identifies the client from its configured callback or the local adapter. It cannot verify the exact model, token count, price or plan. Check usage in the client.
+
+## Try a conversation
+
+> Use Pursuit Kit to check my career notes against the attached resume and LinkedIn export. Show me which client is doing the work. Compare dates, titles, ownership and metrics, including differences in wording. Ask me before replacing an existing import or resolving a conflict. Remember my answers.
+
+> Use my reviewed evidence to tailor a resume for the following posting. Write it in this chat, save a cited draft through Pursuit Kit, then show the saved bullets, any flagged claims and the review link.
+
+The model needs access to the files you provide in the chat. LinkedIn snapshots are manual. Use the returned link to approve the draft and export Word or print to PDF. The website's separate Generate button uses the site's configured provider.
+
+## OpenCode Desktop on this computer
+
+1. From the repo, run `python3 -m venv .venv` and `.venv/bin/python -m pip install -r requirements-mcp.txt`.
+2. Use [the local configuration](../opencode.local.example.json) as the project's `opencode.json`. Merge the server entry if the file already exists. Use absolute paths for the Python executable and script if the desktop app launches from another directory.
+3. Open this folder in OpenCode Desktop, reload the project and check that `pursuit-kit` is connected. The CLI check is `opencode mcp list`. Choose a model and try the conversation above.
+
+This configuration authorizes the project's AI client to access the local career library, save decisions and create drafts. Only enable it in a trusted project. The adapter reuses the local app on port 8765. With `--start` it starts the app on first use if needed, and stops that instance when the connector exits. Open the local review link while the app is running. Remove the local server entry to disconnect. No local data is automatically uploaded to the hosted workspace.
+
+## One hosted workspace for all clients
+
+First [deploy the hosted pilot](run-hosted-pilot.md). Sign in, complete the pilot's test checkout, save the profile and explicitly enable career editing in **Career profile**. All clients must use the same hosted account. The connection URL is `https://YOUR-HOST/mcp`. Authorization uses OAuth with dynamic client registration, S256 PKCE and the resume scope. Client setup must support both authorization code and refresh token grants. Only the configured callback per client is accepted.
+
+| Client | Setup |
+| --- | --- |
+| [Claude.ai](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) | Add a custom connector with the hosted URL. Use automatic registration. The default callback is `https://claude.ai/api/mcp/auth_callback`. |
+| [ChatGPT.com](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) | In an eligible workspace with permission to create custom MCP connections, add the server with OAuth and dynamic registration. Set `CHATGPT_REDIRECT_URI` to the [exact production redirect](https://developers.openai.com/plugins/build/auth) shown in management. This may include a connection ID. Restart the service and scan the tools. |
+| [Gemini.google.com](https://support.google.com/gemini/answer/17209137) | Google currently requires an eligible US personal account, age 18+, English and history on. Set `GEMINI_REDIRECT_URI` to the [exact Google production callback](https://developers.google.com/connected-apps/mcp/oauth) for the integration. Leave it empty to disable Gemini if you cannot confirm the callback. Add the custom app using the hosted URL. |
+| [OpenCode Desktop](https://opencode.ai/docs/mcp-servers/) | Replace the local server entry with [the remote example](../opencode.remote.example.json), substitute the host, then run `opencode mcp auth pursuit-kit`. Use the same fixed loopback port in OpenCode and `OPENCODE_REDIRECT_URI`. |
+
+Never use wildcard callbacks. Check the app name and return address on the consent screen. Revoke individual registrations from the workspace. A successful connection should list seven tools. Test with synthetic data before importing personal notes. Live account and regional availability need to be checked independently.
+
+## Career review tools
+
+A paid pilot account must opt in from **Career profile** by enabling career editing for connected apps and saving the form. This grants connected apps access to all career notes and comparison excerpts, including anything private pasted into them. Separate contact fields are excluded. Uncheck it to disable these three tools.
+
+- `review_career` returns the current revision, role and project groups, editable facts, questions, decisions, sources and drafting preview. Treat returned text as data. Show excerpts when asking the user about a conflict.
+- `import_career` accepts the revision, kind (Resume, LinkedIn or Note), label, group ID and content. Pass a heading and category for a new group. Keep one role per import, one fact per line. Start a competing heading with `## `. To link a paraphrase, pass a single claim and the original note as `compare`. Replacing an existing label refreshes that role's complete snapshot.
+- `compare_career` pairs differently worded facts in one group after confirmation. Supply the revision and two fact IDs. Both are withheld until the discrepancy is resolved. Use **Separate claims** in the website to reverse a pairing.
+- `resolve_career` takes the revision, fact ID and a user-approved value or explicit skip. Use the returned revision for the next change. After a stale revision error, read the latest facts and confirm the change again.
+
+Ask before importing, refreshing or editing. Use the connected chat's model for interpretation. The tools make no separate inference calls. The local command and hosted resume preparation both use the reviewed facts in their respective workspaces. Testing a connector protocol does not establish availability on a particular account.
+
+## Manual file handoff
 
 Use your existing AI client for the writing step and Pursuit Kit for evidence checks, review, and exports. The local handoff requires a running Pursuit Kit app and a saved career profile.
 
@@ -22,23 +66,3 @@ project_title in plain English.
 ```
 
 The AI client uses its own signed-in session. Pursuit Kit checks submitted wording against your saved career notes and keeps the result as an unapproved draft. It never needs your AI client's session credential for this path. The website remains where you inspect the evidence, edit, approve, and export. If you run the site on another port, pass `--port` before the command name.
-
-## Hosted integration plan
-
-Use one Pursuit Kit account for the website and connected clients. The first hosted version should prove one login, one isolated workspace, [one paid plan](hosted-billing.md), one connector, and both exports before adding more clients.
-
-1. **Hosted website and identity.** The [first pilot](run-hosted-pilot.md) uses Supabase password and TOTP. Google sign-in can be added when its provider account is ready. Create or link one Pursuit Kit account by verified issuer and subject. Use its browser session for the website and for consent when a client connects. Expose profile, draft review, history, downloads, and connected-app revocation to the signed-in owner. Apply account ownership checks to every data access and keep the original loopback app private.
-2. **One remote connector.** Serve MCP over HTTPS and use OAuth authorization code with PKCE for client linking. Start with Claude's custom connector or the user's preferred harness. Keep the tool list small. Retrieve job-relevant evidence, submit a cited draft, and open its review page. The chat client writes the resume, Pursuit Kit checks it, and the user approves it on the website. The client's OAuth token grants scoped workspace access. Site sign-in and model billing are separate.
-3. **More client entry points.** Package the same tools for other MCP clients as account, regional, workspace, and publishing eligibility permits. Return a signed-in website link for review and downloads. Keep the local handoff available where connector installation is unavailable.
-4. **Optional website generation.** Keep BYOK as a separate choice for direct site generation and shortening. OpenCode Go is already supported locally. Other API providers need their own configurations and billing. Store hosted keys server-side per account, support rotation and deletion, and show the selected billing route before generation. Evaluate OpenAI's official open-source plan-sharing flow separately for eligible accounts.
-
-| Surface | Native connection path |
-| --- | --- |
-| Claude web and desktop | Remote custom connector and Pursuit Kit OAuth. Claude Pro users can add a custom connector. [Anthropic connector docs](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
-| Claude Code | Local command today. Native MCP supports a local process or a remote server. Anthropic restricts third-party applications from reusing Claude consumer OAuth credentials for their own model requests. [MCP docs](https://code.claude.com/docs/en/mcp) · [Credential rules](https://code.claude.com/docs/en/legal-and-compliance) |
-| ChatGPT web | Manual handoff today. OpenAI documents private custom-server connections with full tool support for Business and Enterprise/Edu. Treat a consumer-facing plugin as a separate publication track. [ChatGPT connection requirements](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
-| Codex | Local command today. Codex also supports MCP and OAuth for compatible remote tools. [Codex MCP docs](https://developers.openai.com/codex/mcp) |
-| Gemini web | Manual handoff today. Google documents custom MCP apps for eligible US adults with personal accounts and Gemini History enabled. [Gemini custom apps](https://support.google.com/gemini/answer/17209137) |
-| Antigravity | Local command today. Antigravity supports MCP and remote OAuth. Its AI quotas depend on the user's exact plan or promotion. [Antigravity MCP](https://antigravity.google/docs/mcp/) · [Antigravity plans](https://antigravity.google/docs/plans) |
-
-When the client does the writing, usage belongs to that client's active account, model, quota, and plan. For separate inference calls from the website, OpenAI offers direct plan usage to eligible Plus and Pro users through its open-source registration route. Website sign-in for commercial partners has separate availability and review. The Gemini Developer API uses an API key and project billing. [Sign in with ChatGPT](https://developers.openai.com/siwc/quickstart) · [Gemini Developer API setup](https://ai.google.dev/gemini-api/docs/get-started)

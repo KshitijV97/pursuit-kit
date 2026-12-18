@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "pursuit-kit": {
+        "type": "remote",
+        "url": "https://YOUR-HOST/mcp",
+        "oauth": {
+          "redirect_uri": "http://127.0.0.1:19876/callback",
+          "callback_port": 19876
+        }
+      }
+    }
+  }
+}

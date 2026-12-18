@@ -14,7 +14,7 @@ from starlette.testclient import TestClient
 from hosted.billing import StripeBilling
 from hosted.config import Settings
 from hosted.identity import IdentityError
-from hosted.store import Account, database
+from hosted.store import Account, Run, database
 from hosted.web import create_app
 from tests.fixtures import JOB, OUTPUT, PROFILE
 
@@ -60,7 +60,8 @@ class HostedAcceptance(unittest.TestCase):
     def setUp(self):
         self.settings = Settings(ORIGIN, "sqlite://", "https://example.supabase.co", "test",
                                  Fernet.generate_key().decode(), "sk_test_example", "price_example",
-                                 "whsec_example", recovery_email=True)
+                                 "whsec_example", recovery_email=True,
+                                 gemini_redirect="https://oauth-redirect.googleusercontent.com/r/example")
         self.sessions = database(self.settings.db_url)
         self.identity = FakeIdentity()
         self.billing = StripeBilling(self.settings)
@@ -89,8 +90,9 @@ class HostedAcceptance(unittest.TestCase):
             headers={"Authorization": f"Bearer {bearer}", "Accept": "application/json, text/event-stream",
                      "MCP-Protocol-Version": "2025-11-25"})
 
-    def authorization(self, verifier):
-        configuration = {"redirect_uris": [self.settings.claude_redirect], "token_endpoint_auth_method": "none",
+    def authorization(self, verifier, redirect=None):
+        redirect = redirect or self.settings.claude_redirect
+        configuration = {"redirect_uris": [redirect], "token_endpoint_auth_method": "none",
                          "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"]}
         failure = self.client.post("/register", json={**configuration, "redirect_uris": ["https://example.test"]})
         self.assertEqual(failure.status_code, 400)
@@ -99,7 +101,7 @@ class HostedAcceptance(unittest.TestCase):
         client_id = registered.json()["client_id"]
         challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
         response = self.client.get("/authorize", params={"client_id": client_id,
-            "redirect_uri": self.settings.claude_redirect, "response_type": "code", "scope": "resume",
+            "redirect_uri": redirect, "response_type": "code", "scope": "resume offline_access" if redirect == self.settings.chatgpt_redirect else "resume",
             "code_challenge": challenge, "code_challenge_method": "S256", "resource": ORIGIN + "/mcp", "state": "test-state"})
         self.assertEqual(response.status_code, 302, response.text)
         return client_id, urlsplit(response.headers["location"]).path + "?" + urlsplit(response.headers["location"]).query
@@ -110,6 +112,82 @@ class HostedAcceptance(unittest.TestCase):
         stamp = int(time.time())
         signature = stripe.WebhookSignature._compute_signature(f"{stamp}.{raw}", self.settings.stripe_webhook)
         return self.client.post("/billing/webhook", content=raw, headers={"Stripe-Signature": f"t={stamp},v1={signature}"})
+
+    def test_private_owner_needs_mfa_but_no_billing(self):
+        from dataclasses import replace
+        settings = replace(self.settings, owner_id=OWNER, stripe_key="", stripe_price="", stripe_webhook="")
+        app = create_app(settings, self.sessions, self.identity)
+        with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
+            self.login(client=client)
+            home = client.get("/").text
+            self.assertIn("MCP connector URL", home)
+            self.assertNotIn("Stripe", home)
+            self.assertEqual(client.post("/billing/checkout").status_code, 404)
+            self.assertEqual(client.post("/billing/webhook").status_code, 404)
+        with TestClient(create_app(settings, self.sessions, self.identity), base_url=ORIGIN, follow_redirects=False) as client:
+            response = self.form("/sign-in", {"email": "other@example.test", "password": "test-password"}, client=client)
+            self.assertEqual(response.status_code, 403)
+
+    def test_all_callbacks_use_same_workspace_and_revoke_independently(self):
+        self.login()
+        self.form("/profile", {**PROFILE, "tools": "yes"})
+        with self.sessions.begin() as db:
+            db.get(Account, OWNER).paid_until = int(time.time()) + 600
+        metadata = self.client.get("/.well-known/oauth-authorization-server").json()
+        self.assertEqual(metadata["registration_endpoint"], ORIGIN + "/register")
+        self.assertIn("S256", metadata["code_challenge_methods_supported"])
+        for url in ("https://chatgpt.com/connector/oauth/unregistered", "http://127.0.0.1:19876/other",
+                    "https://oauth-redirect.googleusercontent.com/r/other", "https://claude.ai.example.org/callback"):
+            self.assertEqual(self.client.post("/register", json={"redirect_uris": [url],
+                             "grant_types": ["authorization_code", "refresh_token"]}).status_code, 400)
+
+        clients = {}
+        for redirect, name in self.settings.callbacks.items():
+            verifier = "c" * 48
+            client_id, consent = self.authorization(verifier, redirect)
+            html = self.client.get(consent).text
+            self.assertIn("Allow " + name, html)
+            handle = parse_qs(urlsplit(consent).query)["request"][0]
+            response = self.form("/connect/client", {"request": handle, "allow": "yes"}, html)
+            self.assertTrue(response.headers["location"].startswith(redirect + "?"))
+            code = parse_qs(urlsplit(response.headers["location"]).query)["code"][0]
+            token = self.client.post("/token", data={"grant_type": "authorization_code", "client_id": client_id,
+                "code": code, "redirect_uri": redirect, "code_verifier": verifier}).json()["access_token"]
+            clients[name] = (client_id, token)
+
+        def call(name, tool, **args):
+            response = self.rpc(clients[name][1], "tools/call", {"name": tool, "arguments": args}).json()["result"]
+            self.assertFalse(response.get("isError"), response)
+            result = response.get("structuredContent") or json.loads(response["content"][0]["text"])
+            self.assertEqual(result["compute"]["client"], name)
+            self.assertEqual(result["compute"]["pursuit_kit_model_calls"], 0)
+            return result
+
+        with patch("app.generate_go", side_effect=AssertionError("Unexpected model call")):
+            view = call("Claude", "review_career")
+            view = call("ChatGPT", "import_career", revision=view["revision"], kind="Resume", label="CV",
+                        group=view["groups"][0]["id"], content="Scheduled builds across four backend services.")
+            primary = next(f for f in view["editable"] if "scheduler" in f["selected"])
+            view = call("Gemini", "compare_career", revision=view["revision"], primary_id=primary["id"],
+                        related_id=view["pending"][0]["id"])
+            self.assertTrue(view["pending"][0]["paired"])
+            self.assertNotIn("scheduler", view["preview"])
+            view = call("OpenCode", "resolve_career", revision=view["revision"], id=primary["id"],
+                        value=primary["selected"])
+            self.assertFalse(view["pending"])
+            for name in clients:
+                prepared = call(name, "prepare_resume", job_description=JOB)
+                self.assertEqual(prepared["evidence"][0]["id"], OUTPUT["bullets"][0]["id"])
+                result = call(name, "submit_resume", job_description=JOB, role_label="Test", bullets=OUTPUT["bullets"])
+                self.assertFalse(result["approved"])
+                self.assertEqual(result["preview"][0]["text"], OUTPUT["bullets"][0]["text"])
+                self.assertNotIn(PROFILE["contact"], str(result))
+                with self.sessions() as db:
+                    self.assertEqual(db.get(Run, result["review_url"].rsplit("/", 1)[1]).document["compute"]["client"], name)
+        self.assertEqual(self.form("/connect/disconnect", {"client": clients["Gemini"][0]},
+                                   self.client.get("/").text).status_code, 303)
+        self.assertEqual(self.rpc(clients["Gemini"][1], "tools/list", {}).status_code, 401)
+        self.assertTrue(call("Claude", "review_career")["resolved"])
 
     def test_paid_claude_draft_exports_for_same_totp_account(self):
         self.login()
@@ -152,7 +230,29 @@ class HostedAcceptance(unittest.TestCase):
         self.assertEqual(self.client.post("/token", data=grant).status_code, 400)
         self.assertEqual(self.rpc("owner-verified", "tools/list", {}).status_code, 401)
         listed = self.rpc(bearer, "tools/list", {}).json()["result"]["tools"]
-        self.assertEqual(len(listed), 3)
+        self.assertEqual({tool["name"] for tool in listed}, {"review_career", "import_career", "resolve_career", "compare_career",
+                                                            "prepare_resume", "submit_resume", "open_workspace"})
+
+        def invoke(name, **args):
+            result = self.rpc(bearer, "tools/call", {"name": name, "arguments": args}).json()["result"]
+            if not result.get("isError") and "structuredContent" not in result:
+                result["structuredContent"] = json.loads(result["content"][0]["text"])
+            return result
+
+        self.assertTrue(invoke("review_career")["isError"])
+        html = self.client.get("/profile").text
+        version = re.search(r'name="version" value="([^"]+)"', html).group(1)
+        self.assertEqual(self.form("/profile", {**PROFILE, "tools": "yes", "version": version}).status_code, 303)
+        view = invoke("review_career")["structuredContent"]
+        self.assertNotIn(PROFILE["contact"], str(view))
+        view = invoke("import_career", revision=view["revision"], kind="LinkedIn", label="Export",
+                      group=view["groups"][0]["id"], content="Maintained CI workflows.")["structuredContent"]
+        item = view["pending"][0]
+        result = invoke("resolve_career", revision=view["revision"], id=item["id"], value="Maintained CI workflows.")
+        self.assertIn("Maintained CI workflows.", result["structuredContent"]["preview"])
+        self.assertTrue(invoke("resolve_career", revision=view["revision"], id=item["id"], skip=True)["isError"])
+        view = self.form("/career", {"action": "review"}, html).json()
+        self.assertEqual(len(view["resolved"]), 1)
         call = {"name": "submit_resume",
                 "arguments": {"job_description": JOB, "role_label": "Stripe role", "bullets": OUTPUT["bullets"]}}
         result = self.rpc(bearer, "tools/call", call).json()["result"]

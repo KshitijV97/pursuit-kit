@@ -1,5 +1,4 @@
--r requirements.txt
-mcp==1.30.0
+-r requirements-mcp.txt
 uvicorn==0.56.0
 SQLAlchemy==2.1.10
 psycopg[binary]==3.3.10

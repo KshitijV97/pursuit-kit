@@ -1,8 +1,10 @@
-"""Hosted Pursuit Kit website and authenticated Claude MCP endpoint."""
+"""Hosted Pursuit Kit website and authenticated multi-client MCP endpoint."""
 from contextlib import asynccontextmanager
 from hashlib import sha256
 from html import escape
 import base64
+import career
+from chat_tools import INSTRUCTIONS, preview, register_tools
 import json
 from secrets import compare_digest, token_urlsafe
 from time import time
@@ -21,27 +23,27 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from starlette.responses import JSONResponse, FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 
 from app import CAREER_TEMPLATE, PROFILE_FIELDS, ROOT, UserError, resume_html, resume_word, safe_link, text
 from hosted.billing import BillingError, StripeBilling
 from hosted.config import Settings
-from hosted.connector import ClaudeOAuth, SCOPE
+from hosted.connector import WorkspaceOAuth, SCOPE, SCOPES
 from hosted.identity import IdentityError, SupabaseIdentity
 from hosted.resumes import prepare, save_draft, update_draft, workspace
 from hosted.store import Account, Run, database
 
 
 class SecurityHeaders:
-    def __init__(self, app, claude_redirect):
+    def __init__(self, app, callbacks):
         from urllib.parse import urlsplit
 
         self.app = app
-        claude = urlsplit(claude_redirect)
+        origins = " ".join(f"{url.scheme}://{url.netloc}" for url in map(urlsplit, callbacks))
         self.policy = ("default-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; "
                        "form-action 'self' https://checkout.stripe.com https://billing.stripe.com "
-                       f"{claude.scheme}://{claude.netloc}").encode()
+                       + origins).encode()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -64,13 +66,14 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     config = settings or Settings.from_env()
     hostname = urlsplit(config.origin).hostname
     sessions = sessions or database(config.db_url)
+    sessions.configure(info={"owner_id": config.owner_id})
     identity = identity or SupabaseIdentity(config)
-    billing = billing or StripeBilling(config)
-    connector = ClaudeOAuth(sessions, config)
+    billing = None if config.owner_id else billing or StripeBilling(config)
+    connector = WorkspaceOAuth(sessions, config)
     seal = Fernet(config.cookie_key.encode())
     secure = config.origin.startswith("https:")
     cookie = "__Host-pursuit" if secure else "pursuit-local"
-    mcp = FastMCP("Pursuit Kit", stateless_http=True, json_response=True,
+    mcp = FastMCP("Pursuit Kit", instructions=INSTRUCTIONS, stateless_http=True, json_response=True,
                   max_request_body_size=200_000,
                   auth_server_provider=connector,
                   transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,
@@ -78,33 +81,43 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                   auth=AuthSettings(issuer_url=config.origin, resource_server_url=connector.resource,
                       validate_token_resource=True, required_scopes=[SCOPE],
                       client_registration_options=ClientRegistrationOptions(
-                          enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]),
+                          enabled=True, valid_scopes=SCOPES, default_scopes=SCOPES),
                       revocation_options=RevocationOptions(enabled=True)))
 
-    def mcp_owner():
+    def mcp_identity():
         token = get_access_token()
         if not token or not token.subject:
             raise ValueError("Connect your Pursuit Kit account first.")
-        return token.subject
+        client = connector.client_name(token.client_id)
+        if not client:
+            raise UserError("Reconnect this client.")
+        return token.subject, client
 
-    @mcp.tool()
-    def prepare_resume(job_description: str) -> dict:
-        """Match the job to the signed-in user's career evidence before writing."""
-        return prepare(sessions, mcp_owner(), job_description)
+    def career_action(owner, payload, connected=False):
+        with sessions.begin() as db:
+            account = workspace(db, owner, locked=True, paid=connected)
+            saved = account.profile
+            if connected and not saved.get("allowCareerTools"):
+                raise UserError("Enable career editing for connected apps in Career profile first.")
+            notes, state = saved.get("career", ""), saved.get("review", {})
+            if payload.get("action") != "review":
+                state = career.change(notes, state, payload)
+                account.profile = {**saved, "review": state}
+            view, combined = career.review(notes, state)
+            view["preview"] = combined
+            return view
 
-    @mcp.tool()
-    def submit_resume(job_description: str, role_label: str, bullets: list[dict[str, str]]) -> dict:
-        """Save an unapproved resume. Send section, text, exact evidence id and source_excerpt for each bullet."""
-        run = save_draft(sessions, mcp_owner(), job_description, role_label, bullets)
-        return {"review_url": f"{config.origin}/runs/{run['id']}", "bullets": len(run["bullets"]),
-                "flagged": len(run["issues"])}
+    def submit(owner, job, label, bullets, route):
+        run = save_draft(sessions, owner, job, label, bullets, route)
+        return preview(run, f"{config.origin}/runs/{run['id']}")
 
-    @mcp.tool()
-    def open_workspace() -> dict:
-        """Open the signed-in user's profile, resume history and downloads."""
+    def workspace_url(owner):
         with sessions() as db:
-            workspace(db, mcp_owner(), paid=True)
-        return {"workspace_url": config.origin + "/"}
+            workspace(db, owner, paid=True)
+        return config.origin + "/"
+
+    register_tools(mcp, mcp_identity, lambda owner, payload: career_action(owner, payload, True),
+                   lambda owner, job: prepare(sessions, owner, job), submit, workspace_url)
 
     def page(title, body, status=200):
         return HTMLResponse(
@@ -146,12 +159,18 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             raise HTTPException(403, "Refresh this page and try again.")
         return data
 
+    def checked_owner(claims):
+        owner = str(UUID(claims["sub"]))
+        if config.owner_id and owner != config.owner_id:
+            raise HTTPException(403, "This workspace is private.")
+        return owner
+
     async def subject(request, fail=True):
         session = read_cookie(request)
         if session.get("stage") == "signed_in":
             try:
                 claims = await run_in_threadpool(identity.claims, session["token"])
-                return str(UUID(claims["sub"]))
+                return checked_owner(claims)
             except (IdentityError, KeyError, ValueError):
                 pass
         if fail:
@@ -159,12 +178,12 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         return None
 
     def return_link(handle):
-        return "/connect/claude?request=" + quote(handle) if handle and connector.pending(handle) else "/"
+        return "/connect/client?request=" + quote(handle) if handle and connector.pending(handle) else "/"
 
     async def home(request):
         owner = await subject(request, fail=False)
         if not owner:
-            return page("Pursuit Kit", '<p>Draft with Claude, review your evidence, and export your resume.</p>'
+            return page("Pursuit Kit", '<p>Draft in your AI chat, review your evidence, and export your resume.</p>'
                         '<p><a class="button" href="/sign-in">Sign in</a></p>')
         csrf = read_cookie(request)["csrf"]
         with sessions() as db:
@@ -177,17 +196,22 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             paid = account.paid
             has_billing = bool(account.stripe_customer)
         billing_forms = ""
-        if has_billing:
+        if has_billing and billing:
             billing_forms += form("/billing/portal", csrf, "", "Manage test subscription")
         if not paid:
             billing_forms += form("/billing/checkout", csrf, "", "Start CA$15/month test subscription")
-        if request.query_params.get("billing") == "processing" and not paid:
+        if billing and request.query_params.get("billing") == "processing" and not paid:
             billing_forms += '<p>Waiting for Stripe to confirm payment. Refresh this page in a moment.</p>'
-        return page("Your workspace", '<p>Stripe test mode. No real charges.</p>' + billing_forms
-                    + ('<p>Paid test access is active.</p>' if paid else '')
+        connections = "".join(form("/connect/disconnect", csrf,
+            f'<input type="hidden" name="client" value="{escape(identifier)}">', "Disconnect " + name)
+            for identifier, name in connector.connections(owner).items())
+        return page("Your workspace", ('<p>Private workspace</p>' if config.owner_id else '<p>Stripe test mode. No real charges.</p>') + billing_forms
+                    + ('<p>Paid test access is active.</p>' if paid and billing else '')
                     + '<p><a href="/profile">Career profile</a></p>'
-                    + (f'<p>Claude connector URL <code>{escape(connector.resource)}</code></p>'
-                       + form("/connect/disconnect", csrf, "", "Disconnect Claude") if paid else "")
+                    + (f'<p>MCP connector URL <code>{escape(connector.resource)}</code></p>'
+                       + '<p>Available callbacks · ' + ", ".join(config.callbacks.values()) + '</p>'
+                       + '<p>Your chat handles AI work. Enable career editing in Career profile to compare sources.</p>'
+                       if paid else "") + connections
                     + '<h2>Resume history</h2><ul>' + (history or '<li>No resumes yet.</li>') + '</ul>'
                     + '<p><a href="/account/data">Download workspace data</a></p>'
                     + form("/sign-out", csrf, "", "Sign out"))
@@ -206,7 +230,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         password = data.get("password", "")
         text(password, 1024, "Password")
         token = await run_in_threadpool(identity.sign_in, text(data.get("email", ""), 254, "Email"), password)
-        await run_in_threadpool(identity.claims, token, False)
+        checked_owner(await run_in_threadpool(identity.claims, token, False))
         return write_cookie(RedirectResponse("/authenticator", 303),
                             {"csrf": token_urlsafe(24), "stage": "challenge", "token": token,
                              "handle": state.get("handle", "")})
@@ -256,7 +280,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             raise HTTPException(400, "Enter a six-digit code for your selected authenticator.")
         upgraded = await run_in_threadpool(identity.verify, token, factor, code)
         claims = await run_in_threadpool(identity.claims, upgraded)
-        owner = str(UUID(claims["sub"]))
+        owner = checked_owner(claims)
         if recovery:
             return write_cookie(RedirectResponse("/reset-password/finish", 303),
                                 {"csrf": token_urlsafe(24), "stage": "recovery_verified", "token": upgraded})
@@ -312,7 +336,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             raise HTTPException(400, "Start a new password reset in this browser.")
         token = (await run_in_threadpool(identity.call, "POST", "/token?grant_type=pkce",
                  {"auth_code": code, "code_verifier": state["verifier"]}))["access_token"]
-        await run_in_threadpool(identity.claims, token, False)
+        checked_owner(await run_in_threadpool(identity.claims, token, False))
         return write_cookie(RedirectResponse("/authenticator", 303),
                             {"csrf": token_urlsafe(24), "stage": "recovery_challenge", "token": token})
 
@@ -334,6 +358,10 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         await run_in_threadpool(identity.call, "POST", "/logout?scope=global", None, state["token"])
         return write_cookie(RedirectResponse("/sign-in", 303), {})
 
+    def profile_version(profile):
+        # Library edits use their own revision and do not overwrite this form.
+        return career.digest({k: v for k, v in profile.items() if k != "review"})
+
     async def profile(request):
         owner = await subject(request)
         csrf = read_cookie(request)["csrf"]
@@ -344,14 +372,32 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                 safe_link(updated[key])
             updated["career"] = text(values.get("career", ""), 90000, "Career notes")
             with sessions.begin() as db:
-                workspace(db, owner, locked=True).profile = updated
+                account = workspace(db, owner, locked=True)
+                if account.profile and values.get("version") != profile_version(account.profile):
+                    raise UserError("Your profile changed. Reopen the profile before saving.")
+                account.profile = {**account.profile, **updated, "allowCareerTools": values.get("tools") == "yes"}
             return RedirectResponse("/", 303)
         with sessions() as db:
             saved = workspace(db, owner).profile
         inputs = "".join(f'<label>{key.title()}<input name="{key}" value="{escape(saved.get(key, ""))}"></label>'
                          for key in PROFILE_FIELDS)
         inputs += f'<label>Career notes (Markdown)<textarea name="career" rows="18">{escape(saved.get("career", CAREER_TEMPLATE))}</textarea></label>'
-        return page("Career profile", form("/profile", csrf, inputs, "Save profile"))
+        enabled = " checked" if saved.get("allowCareerTools") else ""
+        inputs += (f'<input type="hidden" name="version" value="{profile_version(saved)}">'
+                   f'<label><input type="checkbox" name="tools" value="yes"{enabled}> Allow connected apps '
+                   'to read career notes and source excerpts, import facts and save decisions</label>')
+        panel = (ROOT / "static" / "career.html").read_text()
+        return page("Career profile", panel + form("/profile", csrf, inputs, "Save profile"))
+
+    async def career_request(request):
+        owner = await subject(request)
+        data = await fields(request)
+        try:
+            payload = dict(data)
+            payload["skip"] = payload.get("skip") == "true"
+            return JSONResponse(await run_in_threadpool(career_action, owner, payload))
+        except career.ReviewError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
 
     async def subscribe(request):
         owner = await subject(request)
@@ -384,22 +430,28 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         owner = await subject(request, fail=False)
         if request.method == "GET":
             handle = request.query_params.get("request", "")
-            if not handle or len(handle) >= 100 or not connector.pending(handle):
-                raise HTTPException(400, "This Claude connection expired. Start it again from Claude.")
+            client = connector.pending(handle) if handle and len(handle) < 100 else None
+            if not client:
+                raise HTTPException(400, "This connection expired. Start again from your AI client.")
             if not owner:
                 return RedirectResponse("/sign-in?connect=" + quote(handle), 303)
             csrf = read_cookie(request)["csrf"]
             hidden = f'<input type="hidden" name="request" value="{escape(handle)}">'
             with sessions() as db:
-                paid = workspace(db, owner).paid
+                account = workspace(db, owner)
+                paid = account.paid
+                access = ("Career editing is enabled. This client can read notes and imported excerpts, "
+                          "replace sources and save decisions." if account.profile.get("allowCareerTools")
+                          else "Full career access is off. You can enable it in Career profile.")
+            title = "Connect " + client
             if not paid:
-                # Allow checkout in a new tab while retaining this consent request.
-                return page("Connect Claude", '<p>Activate paid test access first, then return to this page.</p>'
+                return page(title, '<p>Activate paid test access first, then return to this page.</p>'
                             '<p><a href="/" target="_blank" rel="noopener">Open billing</a></p>')
-            return page("Connect Claude", '<p>Claude can read selected career evidence and submit drafts in this workspace. '
-                        'You review and approve drafts here.</p>'
-                        + form("/connect/claude", csrf, hidden + '<input type="hidden" name="allow" value="yes">', "Allow Claude")
-                        + form("/connect/claude", csrf, hidden, "Deny"))
+            callback = next(url for url, name in config.callbacks.items() if name == client)
+            return page(title, f'<p>{client} can read matched evidence and submit drafts. {access}</p>'
+                        f'<p>Only continue if you started this connection. Return address <code>{escape(callback)}</code></p>'
+                        + form("/connect/client", csrf, hidden + '<input type="hidden" name="allow" value="yes">', "Allow " + client)
+                        + form("/connect/client", csrf, hidden, "Deny"))
         if not owner:
             raise HTTPException(401, "Sign in and verify with your authenticator first.")
         data = await fields(request)
@@ -408,8 +460,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     async def disconnect(request):
         owner = await subject(request)
-        await fields(request)
-        await run_in_threadpool(connector.disconnect, owner)
+        data = await fields(request)
+        await run_in_threadpool(connector.disconnect, owner, data.get("client"))
         return RedirectResponse("/", 303)
 
     def owned_run(owner, run_id):
@@ -432,8 +484,11 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             if not updated:
                 raise HTTPException(404, "Resume not found.")
             return RedirectResponse("/runs/" + run_id, 303)
+        compute = run.get("compute", {})
+        attribution = (f'<p>Drafted via {escape(compute["client"])} · No Pursuit Kit model calls. '
+                       'See the client for usage.</p>' if compute else "")
         if run["approved"]:
-            return page(run["label"], f'<p><a class="button" href="/print/{run_id}">Print / Save PDF</a> '
+            return page(run["label"], attribution + f'<p><a class="button" href="/print/{run_id}">Print / Save PDF</a> '
                         f'<a class="button secondary" href="/docx/{run_id}">Download Word (.docx)</a></p>')
         with sessions() as db:
             can_edit = workspace(db, owner).paid
@@ -465,7 +520,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                     + '<input type="hidden" name="action" value="approve">', "Approve saved draft")
         else:
             content += "<p>Renew paid access to edit or approve this draft.</p>"
-        return page(run["label"], content)
+        return page(run["label"], attribution + content)
 
     async def export(request):
         owner = await subject(request)
@@ -489,7 +544,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     async def asset(request):
         name = request.url.path.rsplit("/", 1)[-1]
-        if name not in {"style.css", "resume.css", "print.js"}:
+        if name not in {"style.css", "resume.css", "print.js", "career.js"}:
             raise HTTPException(404)
         return FileResponse(ROOT / "static" / name)
 
@@ -512,9 +567,11 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         Route("/reset-password", reset_password, methods=["GET", "POST"]),
         Route("/reset-password/callback", recovery_callback),
         Route("/reset-password/finish", recovery_finish, methods=["GET", "POST"]),
+        Route("/career.js", asset), Route("/career", career_request, methods=["POST"]),
         Route("/profile", profile, methods=["GET", "POST"]),
-        Route("/billing/checkout", subscribe, methods=["POST"]), Route("/billing/portal", portal, methods=["POST"]),
-        Route("/billing/webhook", stripe_webhook, methods=["POST"]),
+        *([Route("/billing/checkout", subscribe, methods=["POST"]), Route("/billing/portal", portal, methods=["POST"]),
+           Route("/billing/webhook", stripe_webhook, methods=["POST"])] if billing else []),
+        Route("/connect/client", consent, methods=["GET", "POST"]),
         Route("/connect/claude", consent, methods=["GET", "POST"]),
         Route("/connect/disconnect", disconnect, methods=["POST"]),
         Route("/runs/{run_id}", review, methods=["GET", "POST"]),
@@ -522,6 +579,6 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         Route("/account/data", export_account),
         Route("/style.css", asset), Route("/resume.css", asset), Route("/print.js", asset),
         Mount("/", app=mcp_app),
-    ], lifespan=lifespan, middleware=[Middleware(SecurityHeaders, claude_redirect=config.claude_redirect),
+    ], lifespan=lifespan, middleware=[Middleware(SecurityHeaders, callbacks=config.callbacks),
                 Middleware(TrustedHostMiddleware, allowed_hosts=[hostname])],
        exception_handlers={HTTPException: errors, IdentityError: errors, UserError: errors, BillingError: errors})

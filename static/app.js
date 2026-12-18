@@ -394,6 +394,7 @@ function showRun(run, focus = true) {
   const count = run.bullets.filter((bullet) => !bullet.removed).length;
   const removed = run.bullets.length - count;
   select("review-overview").textContent = `${count} ${count === 1 ? "bullet" : "bullets"} in this ${run.approved ? "approved resume" : "draft"}`
+    + (run.client ? " · Drafted in " + run.client + " · See client for token usage" : "")
     + (flagged ? ` · ${flagged} ${flagged === 1 ? "proposal needs" : "proposals need"} attention` : "")
     + (!run.approved && removed ? ` · ${removed} removed and available to restore` : "");
   const reuseSummary = select("reuse-summary");
@@ -769,6 +770,7 @@ action(profileForm, async (form) => {
   }
   profileRevision = saved.careerRevision;
   profileDirty = false;
+  document.dispatchEvent(new Event("career-saved"));
   message("Career profile saved.");
 });
 
@@ -812,17 +814,6 @@ select("check-go").addEventListener("click", async (event) => {
   }
 });
 
-action(select("import-form"), async (form) => {
-  const file = await encode(form.get("file"));
-  const data = await api("/api/extract", { file });
-  const career = select("career");
-  const next = `${career.value.trimEnd()}\n\n# Imported notes\n${data.content}\n`;
-  if (next.length > career.maxLength) throw new Error("The imported notes exceed the profile limit. Add a smaller document.");
-  career.value = next;
-  profileDirty = true;
-  career.focus();
-  message("Notes appended. Review and save your profile to use them.");
-});
 
 action(select("reference-form"), async (form) => {
   const file = await encode(form.get("file"));

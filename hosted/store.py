@@ -2,7 +2,7 @@
 from time import time
 
 from sqlalchemy import JSON, ForeignKey, String, create_engine, text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.orm import object_session, DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
 class Base(DeclarativeBase):
@@ -19,7 +19,9 @@ class Account(Base):
 
     @property
     def paid(self):
-        return self.paid_until > time()
+        session = object_session(self)
+        owner = session.info.get("owner_id") if session else None
+        return self.id == owner if owner else self.paid_until > time()
 
 
 class Run(Base):
@@ -69,7 +71,8 @@ def database(url):
     engine = create_engine(url, **options)
     if engine.dialect.name == "postgresql":
         with engine.begin() as conn:
-            conn.execute(text("CREATE SCHEMA IF NOT EXISTS pursuit_private"))
+            if not conn.scalar(text("SELECT to_regnamespace('pursuit_private') IS NOT NULL")):
+                conn.execute(text("CREATE SCHEMA pursuit_private"))
             conn.execute(text("REVOKE ALL ON SCHEMA pursuit_private FROM PUBLIC"))
         engine = engine.execution_options(schema_translate_map={None: "pursuit_private"})
     Base.metadata.create_all(engine)

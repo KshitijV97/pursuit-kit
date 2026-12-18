@@ -58,6 +58,10 @@ CRITERIA = {
     "AC12": ("Import a client-written draft without an API key and export approved Word content", [
         API + "test_external_draft_uses_no_provider_key_and_exports_approved_word_content",
     ]),
+    "AC13": ("Compare career sources and keep changed facts out of stale drafts", [
+        API + "test_changed_career_evidence_blocks_approval_and_updates_client_context",
+        BROWSER + "test_career_sources_compare_and_persist",
+    ]),
 }
 SANITY = (
     CRITERIA["AC01"][1][0],
@@ -68,6 +72,7 @@ SANITY = (
     CRITERIA["AC10"][1][-1],
     CRITERIA["AC11"][1][-1],
     CRITERIA["AC12"][1][0],
+    *CRITERIA["AC13"][1],
 )
 
 

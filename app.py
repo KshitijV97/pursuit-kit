@@ -1,5 +1,6 @@
 """Local career profile and resume workspace. Run with python3 app.py."""
 import argparse
+import career as careers
 import base64
 import binascii
 import contextlib
@@ -175,6 +176,10 @@ class Library:
         profile = self.read("contact.json", {key: "" for key in PROFILE_FIELDS})
         body = self.root / "career.md"
         return {**profile, "career": body.read_text() if body.exists() else CAREER_TEMPLATE}
+
+    def unified_notes(self):
+        notes = self.profile()["career"]
+        return careers.review(notes, self.read("career-review.json", {}))[1]
 
     def save_profile(self, payload):
         fields = {key: string_field(payload, key, 250) for key in PROFILE_FIELDS}
@@ -856,6 +861,14 @@ def active_bullets(run):
     return [bullet for bullet in run["bullets"] if not bullet.get("removed")]
 
 
+def check_current_evidence(run, notes):
+    identities = {reuse_identity(record) for record in evidence(notes) if draft_eligible(record)}
+    for bullet in active_bullets(run):
+        if reuse_identity(bullet["source"]) not in identities:
+            raise UserError("A cited career fact changed or needs review. Check your career profile and "
+                            "regenerate the draft or remove the affected bullet before approving.")
+
+
 def validate_draft(draft, records, allow_empty=False, local_sections=()):
     bullets = draft.get("bullets") if isinstance(draft, dict) else None
     minimum = 0 if allow_empty else 1
@@ -1181,13 +1194,15 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
             if not self.same_host():
                 return
             route = urlsplit(self.path).path
-            assets = {"/app.js": ("app.js", "text/javascript"),
+            assets = {"/career.js": ("career.js", "text/javascript"), "/app.js": ("app.js", "text/javascript"),
                       "/style.css": ("style.css", "text/css"), "/resume.css": ("resume.css", "text/css"),
                       "/print.js": ("print.js", "text/javascript")}
             try:
                 if route in ("/", "/profile"):
                     is_profile = route == "/profile"
                     fragment = (ROOT / "static" / ("profile.html" if is_profile else "workspace.html")).read_text()
+                    if is_profile:
+                        fragment = (ROOT / "static" / "career.html").read_text() + fragment
                     layout = (ROOT / "static" / "index.html").read_text()
                     page = layout.replace("<!-- page-title -->", "Career profile | Pursuit Kit" if is_profile else "Pursuit Kit")
                     page = page.replace("<!-- profile-current -->", ' aria-current="page"' if is_profile else "")
@@ -1202,7 +1217,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                                   for item in library.list_items("references")]
                     history = sorted(library.list_items("runs"), key=lambda item: item["created"], reverse=True)
                     profile = library.profile()
-                    coverage = Counter(map(section_for_source, evidence(profile["career"])))
+                    coverage = Counter(map(section_for_source, evidence(library.unified_notes())))
                     self.send(200, {"token": token, "profile": profile, "profileRevision": career_revision(profile["career"]),
                                     "profileCoverage": {section: coverage[section] for section in (*CORE_SECTIONS, "Education")},
                                     "settings": {"hasKey": bool(chosen_go_key(settings)),
@@ -1270,6 +1285,21 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                 if route == "/api/profile":
                     with saving_profile:
                         response = {"careerRevision": library.save_profile(payload)}
+                elif route == "/api/career":
+                    with saving_profile:
+                        notes = library.profile()["career"]
+                        state = library.read("career-review.json", {})
+                        if payload.get("action") == "reference":
+                            ref = string_field(payload, "id", 32)
+                            if not valid_id.fullmatch(ref):
+                                raise UserError("Choose a reference.")
+                            response = {"content": library.read(f"references/{ref}.json", {}).get("content", "")}
+                        else:
+                            if payload.get("action") != "review":
+                                state = careers.change(notes, state, payload)
+                                library.write("career-review.json", state)
+                            response, response_notes = careers.review(notes, state)
+                            response["preview"] = response_notes
                 elif route == "/api/extract":
                     response = {"content": extract_file(payload.get("file"), 36_000)}
                 elif route == "/api/settings":
@@ -1341,12 +1371,12 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                         (library.root / f"references/{identifier}.json").unlink(missing_ok=True)
                 elif route == "/api/job-match":
                     job, _ = self.job_input(payload)
-                    notes = [row for row in evidence(library.profile()["career"]) if draft_eligible(row)]
+                    notes = [row for row in evidence(library.unified_notes()) if draft_eligible(row)]
                     brief, _ = match_job(job, notes)
                     response = {"requirements": display_job_brief(brief, notes)}
                 elif route == "/api/harness/context":
                     job, _ = self.job_input(payload)
-                    records = [row for row in evidence(library.profile()["career"]) if draft_eligible(row)]
+                    records = [row for row in evidence(library.unified_notes()) if draft_eligible(row)]
                     brief, ranked = match_job(job, records)
                     local = {bullet["section"] for bullet in profile_sections(ranked)}
                     writing = [row for row in ranked if section_for_source(row) not in local]
@@ -1380,7 +1410,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
             except DraftConflict as exc:
                 self.send(409, {"error": str(exc), "code": "draft_conflict"})
             except (UserError, json.JSONDecodeError, UnicodeError, ValueError) as exc:
-                self.send(400, {"error": str(exc) if isinstance(exc, UserError) else "Invalid form data."})
+                self.send(400, {"error": str(exc) if isinstance(exc, (UserError, careers.ReviewError)) else "Invalid form data."})
             except OSError:
                 self.send(500, {"error": "Could not save the local workspace."})
 
@@ -1438,7 +1468,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
             return record
 
         def change_run(self, route, payload):
-            with changing_runs:
+            with changing_runs, saving_profile:
                 run = self.checked_run(payload)
                 issues = run.get("issues", [])
                 if route == "/api/runs/revise":
@@ -1453,6 +1483,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                         raise UserError("Fix or discard the unresolved proposals before approving this resume.")
                     if not active_bullets(run):
                         raise UserError("Restore at least one bullet before approving this resume.")
+                    check_current_evidence(run, library.unified_notes())
                     run["approved"] = True
                 elif route == "/api/runs/discard-proposal":
                     number = payload.get("bullet")
@@ -1502,7 +1533,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                 requirement_ids = [item["id"] for item in run.get("requirements", []) if item.get("action") != "omit"]
                 entry["requirementIds"] = [key for key in requirement_ids
                                            if key in entry["requirementIds"] or key in bullet.get("requirementIds", [])]
-            attach_project_details([entry], evidence(library.profile()["career"]))
+            attach_project_details([entry], evidence(library.unified_notes()))
             if bullet is None:
                 if len(active_bullets(run)) >= MAX_BULLETS:
                     raise UserError("Remove another bullet before adding this proposal.")
@@ -1513,7 +1544,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
             run["bullets"][index] = entry
 
         def reuse_evidence(self):
-            return [row for row in evidence(library.profile()["career"])
+            return [row for row in evidence(library.unified_notes())
                     if section_for_source(row) and draft_eligible(row)]
 
         def job_input(self, payload):
@@ -1534,7 +1565,7 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
             profile = library.profile()
             if not profile["name"]:
                 raise UserError("Save your name and career profile first.")
-            records = evidence(profile["career"])
+            records = evidence(library.unified_notes())
             if not records:
                 raise UserError("Add at least one real evidence item to your career profile.")
             if all(section_for_source(row) == "Education" for row in records):
@@ -1634,6 +1665,8 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                    "usage": usage, "bullets": bullets, "approved": False, "revision": 0,
                    "requirements": display_job_brief(brief, draft_records),
                    "draftOptions": {"reference": ref_id, "reuseHistory": history_choice, "reuseSafeList": use_safe_list}}
+            if agent_draft is not None and payload.get("client") == "OpenCode":
+                run["client"] = "OpenCode"
             if history_choice or use_safe_list:
                 run["reuse"] = {"kept": len(reused), "unverified": skipped}
             if issues:

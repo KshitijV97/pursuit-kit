@@ -2,6 +2,10 @@
 
 Pursuit Kit turns your career notes and a job description into a tailored software engineering or AI platform engineering resume. Review each bullet beside its source, then export the same approved resume as a PDF or editable Word document.
 
+## Use your own AI chat
+
+[Connect OpenCode Desktop locally or configure Claude.ai, ChatGPT, Gemini and OpenCode against one hosted workspace](docs/ai-clients.md). Ask your chat to compare sources and write the resume. Pursuit Kit validates and saves the draft without using the website's AI key. The local OpenCode connection can start the app for you. Web clients require a separate HTTPS deployment and an eligible account.
+
 ## Clone and start
 
 You need Git, **Python 3.10 or newer**, and a browser. The app runs on your computer. For generation from the website, connect OpenCode Go. To draft with an AI client you already use, see [Draft from an AI client](docs/ai-clients.md).
@@ -18,10 +22,22 @@ On Windows, create the environment with `py -3 -m venv .venv`, then use `.venv\S
 
 For the separate hosted implementation, see the [paid pilot setup](docs/run-hosted-pilot.md).
 
+## Bring your career sources together
+
+In **Career profile**, save your contact details and original notes. Use **Edit career facts** to search by keyword, change a heading or correct one fact without rewriting Markdown. Open **Saved decisions** to undo a correction.
+
+1. Select **Add a source**. Choose Resume, LinkedIn or Note. Give it a recognizable label and select the matching role or project. Choose **New role or project** if needed.
+2. Paste one role's excerpts, one fact per line. The local app also extracts documents and can load a saved reference. Trim the text to the selected role before comparing. Put a conflicting role title or date range in **Role and dates from this source**. LinkedIn uses a manual snapshot.
+3. Select **Compare sources**. Matching sentences with different numbers are grouped. For a differently worded claim, paste it alone and choose the original note to compare. The comparison uses rules and makes no AI requests. Check for differences it missed.
+4. Choose a version, write a correction or skip the claim. New claims need confirmation. An unresolved heading holds back that entire role. Open **Preview notes used for drafting** to see the combined evidence.
+5. To refresh a source, import the same source type and label for that role with its complete updated excerpts. A changed set of values reopens the affected question. Review changes before approving an older draft.
+
+Your local review data lives in the private `.pursuit-kit/career-review.json` file. Hosted reviews live in your account. The two workspaces are separate. [Connected app permissions and tools](docs/ai-clients.md#career-review-tools)
+
 ## Make your first resume
 
 1. **Connect your model.** In [OpenCode Console](https://opencode.ai/auth), create a personal API key under **Account → Personal API keys** in the workspace that has Go. If you choose restricted permissions, enable **Models → Request**. In Pursuit Kit, open **Settings** in the top bar, paste the key, and click **Save settings**. **Test Go key** checks access to the usage endpoint. Generating a draft also requires permission to request the selected model. [OpenCode key instructions](https://opencode.ai/docs/console/api/#personal-api-keys)
-2. **Save your career profile.** Open **Career profile** in the navbar. Add your name, contact line, links, work experience, projects, and education. Use a heading for each role or project and one fact per bullet. You can import text from an existing document, then correct and organize it before saving.
+2. **Save your career profile.** Open **Career profile** in the navbar. Add your name, contact line, links, work experience, projects, and education. Use a heading for each role or project and one fact per bullet. Use the career library above to confirm additional evidence.
 3. **Start a draft.** On the main page, paste a job description, enter a public HTTPS posting, or upload a file. TXT, Markdown, CSV, DOCX, and text-based PDFs work. PDF imports need Poppler's `pdftotext` on your PATH (`brew install poppler` on macOS). If a posting requires sign-in or a PDF is scanned, paste the text.
 4. **Match the role and review the draft.** Click **Match requirements** to see direct evidence, related experience and gaps before using OpenCode Go. Open any requirement to add a comment, prioritize it, or leave it out. Click **Generate with feedback** or **Generate draft** when ready. An existing draft offers **Apply feedback and regenerate**, which saves a new version in History. Compare each bullet with its source and click **Approve resume** when it reads accurately. Open **Print / Save PDF** and choose **Save as PDF** in the browser. The preview fits up to two US Letter pages.
 5. **Find it again.** **Resume history** on the main page holds your drafts. Approved resumes have **Print / Save PDF** and **Download Word (.docx)** links.

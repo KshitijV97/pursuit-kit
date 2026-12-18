@@ -64,6 +64,29 @@ class TestWorkflow(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/profile", PROFILE)[0], 200)
         self.assertEqual(self.request("POST", "/api/settings", {"model": "glm-5.3-flash", "key": "fake-key"})[0], 200)
 
+    def test_changed_career_evidence_blocks_approval_and_updates_client_context(self):
+        self.setup_profile()
+        status, draft = self.request("POST", "/api/generate", {
+            "job": JOB, "role": "Software Engineering", "agentDraft": OUTPUT,
+        })
+        self.assertEqual(status, 200)
+        _, view = self.request("POST", "/api/career", {"action": "review"})
+        fact = next(f for f in view["editable"] if "scheduler" in f["selected"])
+        status, view = self.request("POST", "/api/career", {
+            "action": "resolve", "revision": view["revision"], "id": fact["id"],
+            "value": "Built a scheduler for 7 services using Python.",
+        })
+        self.assertEqual(status, 200)
+        _, context = self.request("POST", "/api/harness/context", {"job": JOB})
+        self.assertIn("7 services", context["evidence"][0]["evidence"])
+        payload = {"id": draft["id"], "revision": 0}
+        self.assertEqual(self.request("POST", "/api/approve", payload)[0], 400)
+        self.assertEqual(self.request("POST", "/api/career", {
+            "action": "undo", "revision": view["revision"], "id": fact["id"],
+        })[0], 200)
+        self.assertEqual(self.request("POST", "/api/approve", payload)[0], 200)
+        self.assertEqual(self.model_calls, [])
+
     def test_external_draft_uses_no_provider_key_and_exports_approved_word_content(self):
         career = PROFILE["career"] + "\n- Built a dashboard to track failed production releases."
         self.assertEqual(self.request("POST", "/api/profile", {**PROFILE, "career": career})[0], 200)

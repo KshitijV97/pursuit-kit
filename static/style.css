@@ -70,3 +70,21 @@ dialog::backdrop { background: #142b35a6; }
 .evidence-issue p { margin: .25rem 0 .45rem; }
 .project-title { font-weight: 650; }
 .project-link { display: inline-block; margin-right: .7rem; }
+
+/* Career library */
+#studio { border: 1px solid #d6e2df; border-radius: 20px; box-shadow: 0 6px 24px #183f4110; }
+#studio .eyebrow, #studio small { font-size: .75rem; color: #22665c; font-weight: 700; letter-spacing: .06em; }
+#studio h2 { letter-spacing: -.035em; font-size: clamp(1.35rem, 4vw, 1.85rem); }
+.studio-head, .source-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .7rem; }
+#studio button, #studio :is(select,input,textarea) { border-radius: .65rem; }
+#studio :is(select,input,textarea) { border-color: #b2c9c6; min-width: 0; }
+#studio button { padding: .6rem 1rem; }
+#studio .secondary { background: white; border-color: #c4d8d4; }
+#studio .secondary:hover { background: #ddf3ea; }
+#studio details { border-top: 1px solid #dfeae7; padding-top: .8rem; }
+#studio article, #source-editor { background: #f2f7f5; border-radius: 1rem; padding: 1rem; margin-bottom: 1rem; overflow-wrap: anywhere; }
+#studio .source-row { padding: .7rem 0; border-top: 1px solid #d6e2df; overflow-wrap: anywhere; }
+.source-row > :first-child { flex: 1 1 14rem; min-width: 0; }
+#studio pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+#review-status { color: #425e60; }
+@media (max-width: 640px) { #studio .fields { grid-template-columns: 1fr; } }

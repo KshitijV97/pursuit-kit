@@ -95,6 +95,28 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.keyboard.press("Escape")
         expect(self.page.get_by_role("dialog")).to_be_hidden()
 
+    def test_career_sources_compare_and_persist(self):
+        self.save_profile_and_key()
+        self.page.goto(self.base + "/profile")
+        self.page.get_by_role("button", name="Add a source").click()
+        self.page.get_by_label("Source label").fill("Earlier CV")
+        self.page.get_by_label("Excerpts for this role").fill("Built a scheduler for 4 services using Python.")
+        self.page.get_by_role("button", name="Compare sources").click()
+        card = self.page.locator("#review-list")
+        expect(card).to_contain_text("Which version")
+        expect(self.page.locator("#profile-preview")).not_to_contain_text("scheduler")
+        card.get_by_role("button", name="Use this").last.click()
+        expect(self.page.locator("#profile-preview")).to_contain_text("4 services")
+        self.page.reload()
+        expect(self.page.locator("#decisions-label")).to_contain_text("1")
+        expect(self.page.locator("#profile-preview")).to_contain_text("4 services")
+        expect(self.page.locator("#career")).to_have_value(re.compile(".*3 services.*", re.S))
+        self.page.get_by_text("Edit career facts", exact=True).click()
+        self.page.get_by_label("Search career facts").fill("track")
+        self.page.locator("#editable textarea").fill("Built a dashboard to track production releases.")
+        self.page.get_by_role("button", name="Save change", exact=True).click()
+        expect(self.page.locator("#profile-preview")).to_contain_text("track production releases")
+
     def test_clone_to_pdf_workflow_lists_the_draft_and_keeps_project_links_after_approval(self):
         self.save_profile_and_key()
         self.page.get_by_label("Company and role").fill("Example Platform")

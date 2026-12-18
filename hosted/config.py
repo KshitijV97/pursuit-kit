@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 from os import environ
+import re
+from uuid import UUID
 from urllib.parse import urlsplit
 
 
@@ -15,6 +17,31 @@ class Settings:
     stripe_webhook: str
     claude_redirect: str = "https://claude.ai/api/mcp/auth_callback"
     recovery_email: bool = False
+    chatgpt_redirect: str = "https://chatgpt.com/connector_platform_oauth_redirect"
+    gemini_redirect: str = ""
+    opencode_redirect: str = "http://127.0.0.1:19876/callback"
+
+    owner_id: str = ""
+
+    @property
+    def callbacks(self):
+        # Only exact operator-configured redirects. A Google redirect path may belong to another app.
+        if not re.fullmatch(r"https://chatgpt\.com/(connector_platform_oauth_redirect|connector/oauth/[A-Za-z0-9_-]+)",
+                            self.chatgpt_redirect):
+            raise RuntimeError("Set CHATGPT_REDIRECT_URI to the exact production ChatGPT callback.")
+        if self.gemini_redirect and not re.fullmatch(
+                r"https://oauth-redirect\.googleusercontent\.com/[ar]/[A-Za-z0-9_-]+", self.gemini_redirect):
+            raise RuntimeError("Set GEMINI_REDIRECT_URI to the exact production Google callback.")
+        if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}/callback", self.opencode_redirect) or not (
+                1024 <= urlsplit(self.opencode_redirect).port <= 65535):
+            raise RuntimeError("Set OPENCODE_REDIRECT_URI to a loopback callback on an unprivileged port.")
+        entries = {self.claude_redirect: "Claude", self.chatgpt_redirect: "ChatGPT",
+                   self.opencode_redirect: "OpenCode"}
+        if self.gemini_redirect:
+            entries[self.gemini_redirect] = "Gemini"
+        if len(entries) != 3 + bool(self.gemini_redirect):
+            raise RuntimeError("Each connector needs a distinct callback.")
+        return entries
 
     @classmethod
     def from_env(cls):
@@ -22,11 +49,18 @@ class Settings:
                 "HOSTED_COOKIE_KEY", "STRIPE_TEST_SECRET_KEY", "STRIPE_TEST_PRICE_ID", "STRIPE_TEST_WEBHOOK_SECRET")
         values = {key: environ.get(key, "") for key in keys}
         values["PUBLIC_URL"] = values["PUBLIC_URL"] or environ.get("RENDER_EXTERNAL_URL", "")
-        missing = [key for key, value in values.items() if not value]
+        owner = environ.get("PURSUIT_OWNER_ID", "").strip()
+        if owner:
+            owner = str(UUID(owner))
+        missing = [key for key, value in values.items() if not value and not (owner and key.startswith("STRIPE_"))]
         if missing:
             raise RuntimeError("Set hosted configuration: " + ", ".join(missing))
         settings = cls(*(values[key] for key in keys),
+                       owner_id=owner,
                        claude_redirect=environ.get("CLAUDE_REDIRECT_URI", "https://claude.ai/api/mcp/auth_callback"),
+                       chatgpt_redirect=environ.get("CHATGPT_REDIRECT_URI") or cls.chatgpt_redirect,
+                       gemini_redirect=environ.get("GEMINI_REDIRECT_URI", ""),
+                       opencode_redirect=environ.get("OPENCODE_REDIRECT_URI") or cls.opencode_redirect,
                        recovery_email=environ.get("RECOVERY_EMAIL_ENABLED") == "true")
         origin = urlsplit(settings.origin)
         if origin.path or origin.query or origin.fragment or origin.username or not origin.hostname:
@@ -35,9 +69,9 @@ class Settings:
             raise RuntimeError("PUBLIC_URL requires HTTPS outside localhost.")
         if origin.scheme == "https" and not settings.db_url.startswith(("postgresql://", "postgresql+psycopg://")):
             raise RuntimeError("Public deployments require persistent Postgres storage.")
-        if not settings.stripe_key.startswith(("sk_test_", "rk_test_")):
+        if not owner and not settings.stripe_key.startswith(("sk_test_", "rk_test_")):
             raise RuntimeError("Use a Stripe test-mode key.")
-        if not settings.stripe_price.startswith("price_") or not settings.stripe_webhook.startswith("whsec_"):
+        if not owner and not (settings.stripe_price.startswith("price_") and settings.stripe_webhook.startswith("whsec_")):
             raise RuntimeError("Set a Stripe price ID and test webhook signing secret.")
         if not settings.supabase_url.startswith("https://") or settings.supabase_url.endswith("/"):
             raise RuntimeError("SUPABASE_URL must be the Supabase HTTPS origin without a trailing slash.")

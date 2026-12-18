@@ -15,6 +15,8 @@ The tests use synthetic profiles and job posts. They simulate OpenCode Go and ex
 | AC09 | Preview quoted job requirements and direct, related, or missing evidence locally. Draft from the same match and link used notes to the relevant requirement. |
 | AC10 | Apply and retain requirement comments and actions, assemble Skills and Education directly from the career profile, and focus a plain-language error summary when drafting fails. |
 | AC11 | Edit, shorten, remove, restore, and repair individual bullets. Prevent stale revisions from overwriting or approving a draft, keep approved copies intact, and export the exact saved active wording. |
+| AC12 | Import an external draft without a provider key and export the approved Word version. |
+| AC13 | Compare sources, persist decisions, edit facts, refresh client evidence and block stale approvals until the original evidence is restored or the draft is updated. |
 
 Change the criteria intentionally when the product requirements change. Fix the implementation when it regresses. A skipped or unstarted criterion reports **Not run**.
 

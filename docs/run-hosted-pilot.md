@@ -1,16 +1,22 @@
 # Run the paid hosted pilot
 
-The hosted app is separate from the local workspace. The pilot uses Supabase email/password plus a TOTP authenticator, Stripe test mode, and a Claude remote connector. The local app continues to run with `python3 app.py`.
+The hosted app is separate from the local workspace. The pilot uses Supabase email/password plus a TOTP authenticator, Stripe test mode, and a shared MCP endpoint. The local app continues to run with `python3 app.py`.
+
+## Private workspace on the free tiers
+
+Set `PURSUIT_OWNER_ID` to the single allowed Supabase Auth user UUID in the service environment. Password and authenticator verification remain required. With this ID set, omit all three Stripe variables and skip checkout. Billing routes are disabled. The paid pilot configuration below still applies to deployments without an owner ID.
+
+Use an isolated PostgreSQL login that owns the `pursuit_private` schema. Keep this schema outside Supabase's exposed schemas. Use the session pooler with verified TLS, a generated Fernet cookie key and the Supabase publishable key. Set each callback as described in [AI clients](ai-clients.md). Keep all deployment values in the service secret settings.
 
 ## Free-tier deployment
 
 Use a Render Free web service for the app and a Supabase Free project for PostgreSQL and Auth. Use the included Render HTTPS hostname. The Render filesystem is ephemeral, so hosted data lives in a private PostgreSQL schema. Free Render services can take about a minute to wake after inactivity. Open the website before connecting Claude or testing checkout. Supabase can pause after a week of inactivity. [Render free-tier limits](https://render.com/docs/free) · [Supabase Free limits](https://supabase.com/pricing)
 
-1. **Supabase.** Create a Free project. Enable email/password with Basic MFA and turn off public user registration for the pilot. In Auth Users, create a confirmed pilot user with a private, unique initial password. The first sign-in enrolls a TOTP authenticator. Use an asymmetric ES256 or RS256 signing key so the app can verify browser sessions with the published JWKS. Leave Supabase's OAuth server disabled. Claude gets a separately scoped Pursuit Kit OAuth token. [Supabase TOTP](https://supabase.com/docs/guides/auth/auth-mfa/totp) · [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys)
+1. **Supabase.** Create a Free project. Enable email/password with Basic MFA and turn off public user registration for the pilot. In Auth Users, create a confirmed pilot user with a private, unique initial password. The first sign-in enrolls a TOTP authenticator. Use an asymmetric ES256 or RS256 signing key so the app can verify browser sessions with the published JWKS. Leave Supabase's OAuth server disabled. Each connected client gets a separate Pursuit Kit OAuth grant. [Supabase TOTP](https://supabase.com/docs/guides/auth/auth-mfa/totp) · [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys)
 2. **Database.** Use the Supabase **Session pooler** PostgreSQL connection string. Render can use the pooler's IPv4 connection. The app requires verified TLS and creates the `pursuit_private` schema on first startup. Keep that schema out of Supabase's exposed Data API schemas. [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres)
 3. **Stripe.** In a test environment, create an active recurring **CA$15/month** price and enable the test customer portal. Add a signed webhook at `https://<host>/billing/webhook` for `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`, `charge.dispute.created`, and `charge.dispute.closed`. Configure test credentials only. A Checkout redirect shows progress, and the signed webhook grants paid access after confirming the current paid invoice and subscription. [Stripe test mode](https://docs.stripe.com/testing) · [Stripe subscription webhooks](https://docs.stripe.com/billing/subscriptions/webhooks)
 4. **Render.** Create a Free web service using [render.yaml](../render.yaml), or copy its build and start commands. Set the values from [hosted.env.example](../hosted.env.example). Render supplies the public URL unless you explicitly set `PUBLIC_URL`. Generate the cookie encryption key locally with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` and place it in the service's secret environment settings. Store Stripe and database credentials there as well.
-5. **Claude.** Sign in on the Pursuit Kit website, enroll your authenticator, save a career profile, and complete Stripe test checkout. In Claude, add a custom connector with `https://<host>/mcp` and approve the OAuth request using the same website session. The default supported callback is `https://claude.ai/api/mcp/auth_callback`. If your Claude surface presents a different callback, verify it against the provider's documentation before setting `CLAUDE_REDIRECT_URI`. [Claude custom connector setup](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+5. **Chat clients.** [Configure the exact callback for each client](ai-clients.md#one-hosted-workspace-for-all-clients) in the Render environment. Enable connected career editing in the profile to grant access to source excerpts. Sign in on the Pursuit Kit website, enroll your authenticator, save a career profile, and complete Stripe test checkout. In Claude, add a custom connector with `https://<host>/mcp` and approve the OAuth request using the same website session. The default supported callback is `https://claude.ai/api/mcp/auth_callback`. If your Claude surface presents a different callback, verify it against the provider's documentation before setting `CLAUDE_REDIRECT_URI`. [Claude custom connector setup](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 
 Ask Claude to tailor a resume to a pasted job description. The connector fetches relevant evidence, accepts a cited draft and returns its review link. Complete edits and approval on the website. Approved resumes have **Print / Save PDF** and **Download Word (.docx)**. Customer data and the approved document exports are still available to the signed-in owner after paid access expires.
 
@@ -32,7 +38,7 @@ mkdir -p .pursuit-kit
 .venv/bin/python -m uvicorn hosted.web:create_app --factory --env-file .env.hosted --no-access-log
 ```
 
-The automated tests substitute the Supabase and Stripe API responses. They verify the website and MCP share an account, password-only sessions cannot access profiles, a valid Stripe test webhook activates the mapped account, a replay does not extend access, OAuth rejects wrong PKCE proofs and reuse, and the same owned draft exports in both formats. Provider dashboards, email delivery, and Claude's actual connector remain end-to-end pilot checks.
+The automated tests substitute the Supabase and Stripe API responses. They verify the website and MCP share an account, password-only sessions cannot access profiles, a valid Stripe test webhook activates the mapped account, a replay does not extend access, OAuth rejects wrong PKCE proofs and reuse, and the same owned draft exports in both formats. Provider dashboards, email delivery, and real client connections remain end-to-end pilot checks.
 
 ## Sign-in and payment flow
 
@@ -41,7 +47,7 @@ flowchart LR
     Browser[Website sign-in] --> MFA[Password and authenticator]
     MFA --> Account[Private Pursuit Kit account]
     Stripe[Stripe test payment] --> Account
-    Claude[Claude connector] --> Consent[Authorize in the same website session]
+    Claude[Connected AI client] --> Consent[Authorize in the same website session]
     Consent --> Account
     Account --> Review[Review and approve cited draft]
     Review --> Files[PDF and Word]
