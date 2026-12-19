@@ -22,6 +22,8 @@ class Settings:
     opencode_redirect: str = "http://127.0.0.1:19876/callback"
 
     owner_id: str = ""
+    owner_email: str = ""
+    google_login: bool = False
 
     @property
     def callbacks(self):
@@ -50,13 +52,17 @@ class Settings:
         values = {key: environ.get(key, "") for key in keys}
         values["PUBLIC_URL"] = values["PUBLIC_URL"] or environ.get("RENDER_EXTERNAL_URL", "")
         owner = environ.get("PURSUIT_OWNER_ID", "").strip()
+        email = environ.get("PURSUIT_OWNER_EMAIL", "").strip().lower()
+        if bool(owner) != bool(email) or (email and not re.fullmatch(r"[^@\s]+@[^@\s]+", email)):
+            raise RuntimeError("Configure both PURSUIT_OWNER_ID and PURSUIT_OWNER_EMAIL for private access.")
         if owner:
             owner = str(UUID(owner))
         missing = [key for key, value in values.items() if not value and not (owner and key.startswith("STRIPE_"))]
         if missing:
             raise RuntimeError("Set hosted configuration: " + ", ".join(missing))
         settings = cls(*(values[key] for key in keys),
-                       owner_id=owner,
+                       owner_id=owner, owner_email=email,
+                       google_login=environ.get("GOOGLE_LOGIN_ENABLED") == "true",
                        claude_redirect=environ.get("CLAUDE_REDIRECT_URI", "https://claude.ai/api/mcp/auth_callback"),
                        chatgpt_redirect=environ.get("CHATGPT_REDIRECT_URI") or cls.chatgpt_redirect,
                        gemini_redirect=environ.get("GEMINI_REDIRECT_URI", ""),

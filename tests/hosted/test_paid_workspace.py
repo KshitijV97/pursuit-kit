@@ -13,7 +13,7 @@ from starlette.testclient import TestClient
 
 from hosted.billing import StripeBilling
 from hosted.config import Settings
-from hosted.identity import IdentityError
+from hosted.identity import IdentityError, SupabaseIdentity
 from hosted.store import Account, Run, database
 from hosted.web import create_app
 from tests.fixtures import JOB, OUTPUT, PROFILE
@@ -36,7 +36,7 @@ class FakeIdentity:
     def claims(self, token, require_mfa=True):
         if require_mfa and not token.endswith("-verified"):
             raise IdentityError("MFA required.")
-        return {"sub": OTHER if token.startswith("other") else OWNER}
+        return {"sub": OTHER if token.startswith("other") else OWNER, "email": "owner@example.test"}
 
     def factors(self, token):
         return [{"id": FACTOR, "factor_type": "totp", "status": "verified"}]
@@ -124,7 +124,7 @@ class HostedAcceptance(unittest.TestCase):
 
     def test_private_owner_needs_mfa_but_no_billing(self):
         from dataclasses import replace
-        settings = replace(self.settings, owner_id=OWNER, stripe_key="", stripe_price="", stripe_webhook="")
+        settings = replace(self.settings, owner_id=OWNER, owner_email="owner@example.test", stripe_key="", stripe_price="", stripe_webhook="")
         app = create_app(settings, self.sessions, self.identity)
         with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
             self.login(client=client)
@@ -136,6 +136,58 @@ class HostedAcceptance(unittest.TestCase):
         with TestClient(create_app(settings, self.sessions, self.identity), base_url=ORIGIN, follow_redirects=False) as client:
             response = self.form("/sign-in", {"email": "other@example.test", "password": "test-password"}, client=client)
             self.assertEqual(response.status_code, 403)
+
+    def test_unconfirmed_owner_cannot_enroll(self):
+        from dataclasses import replace
+        identity = SupabaseIdentity(replace(self.settings, owner_id=OWNER, owner_email="owner@example.test"))
+        user = {"email": "owner@example.test", "id": OWNER}
+        with patch.object(identity, "call", return_value=user):
+            with self.assertRaises(IdentityError):
+                identity.factors("token")
+            user["email_confirmed_at"] = "2026-01-01"
+            self.assertEqual(identity.factors("token"), [])
+            user["id"] = OTHER
+            with self.assertRaises(IdentityError):
+                identity.factors("token")
+
+    def test_private_google_and_activation(self):
+        from dataclasses import replace
+        settings = replace(self.settings, owner_id=OWNER, owner_email="owner@example.test", google_login=True)
+        app = create_app(settings, self.sessions, self.identity)
+        with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
+            self.assertIn("Continue with Google", client.get("/sign-in").text)
+            url = urlsplit(client.get("/auth/google").headers["location"])
+            query = parse_qs(url.query)
+            self.assertEqual(url.hostname, "example.supabase.co")
+            self.assertEqual(query["redirect_to"], [ORIGIN + "/auth/google/callback"])
+            self.assertEqual(query["provider"], ["google"])
+            self.assertEqual(client.get("/reset-password/callback?code=x").status_code, 400)
+            self.assertEqual(client.get("/auth/google/callback?code=x").headers["location"], "/authenticator")
+            verifier = self.identity.calls[-1][2]["code_verifier"]
+            challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
+            self.assertEqual(query["code_challenge"], [challenge])
+            self.assertEqual(client.get("/profile").status_code, 401)
+            self.form("/authenticator", {"factor": FACTOR, "code": "123456"}, client=client)
+            self.assertIn("Welcome to Pursuit Kit", client.get("/").text)
+            self.assertEqual(client.get("/reset-password/finish").status_code, 403)
+            self.form("/profile", {"name": "Test"}, client=client)
+            self.assertNotIn("Welcome to Pursuit Kit", client.get("/").text)
+            client.get("/auth/google")
+            with patch.object(self.identity, "claims", return_value={"sub": OWNER, "email": "other@example.test"}):
+                self.assertEqual(client.get("/auth/google/callback?code=x").status_code, 403)
+            calls = len(self.identity.calls)
+            self.form("/activate", {"email": "wrong@example.test"}, client=client)
+            self.assertEqual(len(self.identity.calls), calls)
+            self.form("/activate", {"email": "Owner@example.test"}, client=client)
+            self.assertTrue(self.identity.calls[-1][1].startswith("/recover?"))
+            self.assertEqual(client.get("/auth/google/callback?code=x").status_code, 400)
+            client.get("/reset-password/callback?code=x")
+            with patch.object(self.identity, "factors", return_value=[]):
+                setup = self.form("/authenticator", {"enroll": "yes"}, client=client)
+                self.assertIn("DEMO-KEY", setup.text)
+                r = self.form("/authenticator", {"factor": FACTOR, "code": "123456"}, setup.text, client)
+                self.assertEqual(r.headers["location"], "/reset-password/finish")
+                self.assertEqual(client.get("/profile").status_code, 401)
 
     def test_all_callbacks_use_same_workspace_and_revoke_independently(self):
         self.login()

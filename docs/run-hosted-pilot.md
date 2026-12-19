@@ -4,7 +4,11 @@ The hosted app is separate from the local workspace. The pilot uses Supabase ema
 
 ## Private workspace on the free tiers
 
-Set `PURSUIT_OWNER_ID` to the single allowed Supabase Auth user UUID in the service environment. Password and authenticator verification remain required. With this ID set, omit all three Stripe variables and skip checkout. Billing routes are disabled. The paid pilot configuration below still applies to deployments without an owner ID.
+Set `PURSUIT_OWNER_ID` to the single allowed Supabase Auth user UUID in the service environment. Also set `PURSUIT_OWNER_EMAIL` to that user's confirmed email before deploying. Private mode requires both settings. Disable public signups, anonymous access and manual identity linking. Keep email confirmation enabled. Both login methods require an authenticator. With this ID set, omit all three Stripe variables and skip checkout. Billing routes are disabled. The paid pilot configuration below still applies to deployments without an owner ID.
+
+Set the Supabase Site URL to the hosted origin. Allow exactly `/reset-password/callback` and `/auth/google/callback` as full HTTPS URLs on that origin. With recovery enabled, choose **Set up your password** on the first visit. Open the reset email in the requesting browser, enroll or verify the authenticator, set the password and sign in. Recovery revokes connector grants. The first visit to an empty workspace guides you through career notes, source comparisons and chat access.
+
+For [Google sign-in](https://supabase.com/docs/guides/auth/social-sign-in/auth-google), create a web OAuth client for the site, register the Supabase Google provider callback (`https://<project>.supabase.co/auth/v1/callback`), and enter the ID and secret only in the Supabase provider settings. Use the confirmed owner's Google address. Set `GOOGLE_LOGIN_ENABLED=true` on the web service once configured. To disable Google, unset that flag and disable the provider.
 
 Use an isolated PostgreSQL login that owns the `pursuit_private` schema. Keep this schema outside Supabase's exposed schemas. Use the session pooler with verified TLS, a generated Fernet cookie key and the Supabase publishable key. Set each callback as described in [AI clients](ai-clients.md). Keep all deployment values in the service secret settings.
 

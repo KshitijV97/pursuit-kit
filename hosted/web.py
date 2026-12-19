@@ -8,7 +8,7 @@ from chat_tools import INSTRUCTIONS, preview, register_tools
 import json
 from secrets import compare_digest, token_urlsafe
 from time import time
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -119,13 +119,17 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     register_tools(mcp, mcp_identity, lambda owner, payload: career_action(owner, payload, True),
                    lambda owner, job: prepare(sessions, owner, job), submit, workspace_url)
 
-    def page(title, body, status=200):
+    def page(title, body, status=200, *, compact=False):
+        layout = "shell access" if compact else "shell"
         return HTMLResponse(
             '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{escape(title)} | Pursuit Kit</title><link rel="stylesheet" href="/style.css">'
             '<header class="topbar"><div class="shell"><a class="brand" href="/">Pursuit Kit</a></div></header>'
-            f'<main class="shell"><h1>{escape(title)}</h1>{body}</main></html>', status_code=status,
+            f'<main class="{layout}"><h1>{escape(title)}</h1>{body}</main></html>', status_code=status,
         )
+
+    def access(title, body):
+        return page(title, body, compact=True)
 
     def read_cookie(request):
         try:
@@ -161,7 +165,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     def checked_owner(claims):
         owner = str(UUID(claims["sub"]))
-        if config.owner_id and owner != config.owner_id:
+        if config.owner_id and (owner != config.owner_id or not config.owner_email
+                                or (claims.get("email") or "").lower() != config.owner_email):
             raise HTTPException(403, "This workspace is private.")
         return owner
 
@@ -188,6 +193,19 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         csrf = read_cookie(request)["csrf"]
         with sessions() as db:
             account = workspace(db, owner)
+            if config.owner_id and not account.profile.get("career") and not account.profile.get("name") and not request.query_params.get("skip"):
+                return page("Welcome to Pursuit Kit", """
+                    <section class="panel"><h2>1. Start with your career notes</h2>
+                    <p>Open your profile, enter your contact details and replace the sample notes. Save your profile before comparing sources.</p>
+                    <a class="button" href="/profile#details">Set up my profile</a></section>
+                    <section class="panel"><h2>2. Compare your sources</h2>
+                    <p>Choose <strong>Add a source</strong> for each role. Paste excerpts from your previous resume and LinkedIn.
+                    Review conflicting dates, titles and results, then save your decisions.</p>
+                    <a href="/profile#studio">Open career library</a></section>
+                    <section class="panel"><h2>3. Work in your AI chat</h2>
+                    <p>Enable connected apps in your profile when ready to share your notes. Your chat service runs the AI.</p>
+                    <p>MCP connector URL <code>""" + escape(connector.resource) + """</code></p>
+                    <a href="/?skip=1">Go to workspace</a></section>""" + form("/sign-out", csrf, "", "Sign out"))
             items = db.scalars(select(Run).where(Run.owner == owner).limit(100)).all()
             # Only each owner's own resume metadata reaches this page.
             history = "".join(f'<li><a href="/runs/{item.id}">{escape(item.document["label"])}</a>'
@@ -221,19 +239,44 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         if request.method == "GET":
             csrf = token_urlsafe(24)
             handle = request.query_params.get("connect", "")
-            return write_cookie(page("Sign in", form("/sign-in", csrf,
+            google = ('<a class="button secondary" href="/auth/google">Continue with Google</a>'
+                      '<p class="divider">or use email</p>' if config.google_login else "")
+            links = ""
+            if config.recovery_email:
+                links = '<p><a href="/reset-password">Forgot password?</a></p>'
+                if config.owner_id:
+                    links += '<p>First visit? <a href="/activate">Set up your password</a></p>'
+            intro = '<p>Use the email reserved for your private workspace.</p>' if config.owner_id else ""
+            return write_cookie(access("Sign in", intro + google + form("/sign-in", csrf,
                 '<label>Email<input type="email" name="email" required autocomplete="username"></label>'
                 '<label>Password<input type="password" name="password" required autocomplete="current-password"></label>',
-                "Continue") + ('<p><a href="/reset-password">Forgot password?</a></p>' if config.recovery_email else "")),
+                "Sign in with email") + links),
                 {"csrf": csrf, "handle": handle if len(handle) < 100 else ""})
         data = await fields(request)
         password = data.get("password", "")
         text(password, 1024, "Password")
-        token = await run_in_threadpool(identity.sign_in, text(data.get("email", ""), 254, "Email"), password)
+        email = text(data.get("email", ""), 254, "Email").lower()
+        if config.owner_id and email != config.owner_email:
+            raise HTTPException(403, "This workspace is private.")
+        token = await run_in_threadpool(identity.sign_in, email, password)
         checked_owner(await run_in_threadpool(identity.claims, token, False))
         return write_cookie(RedirectResponse("/authenticator", 303),
                             {"csrf": token_urlsafe(24), "stage": "challenge", "token": token,
                              "handle": state.get("handle", "")})
+
+    def pkce():
+        verifier = token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
+        return verifier, {"code_challenge": challenge, "code_challenge_method": "s256"}
+
+    async def google_login(request):
+        if not config.google_login:
+            raise HTTPException(404)
+        verifier, params = pkce()
+        params.update(provider="google", redirect_to=config.origin + "/auth/google/callback")
+        url = config.supabase_url + "/auth/v1/authorize?" + urlencode(params)
+        return write_cookie(RedirectResponse(url, 303),
+                            {"flow": "google", "verifier": verifier, "handle": read_cookie(request).get("handle", "")})
 
     async def authenticator(request):
         state = read_cookie(request)
@@ -249,14 +292,14 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             if verified:
                 options = "".join(f'<option value="{escape(v)}">Authenticator {i}</option>'
                                   for i, v in enumerate(sorted(verified), 1))
-                return page("Verify your authenticator", form("/authenticator", csrf,
+                return access("Verify your authenticator", form("/authenticator", csrf,
                     '<label>Authenticator<select name="factor">' + options + '</select></label>' + code_field, "Verify"))
-            if recovery:
+            if recovery and not config.owner_id:
                 raise HTTPException(403, "Contact the pilot owner to recover an account without an enrolled authenticator.")
-            return page("Set up an authenticator", '<p>Add Pursuit Kit to your authenticator app.</p>'
+            return access("Set up an authenticator", '<p>Use an authenticator app on your phone to scan the setup code. Enter its six-digit code to finish. You’ll need this app for sign-in and password recovery.</p>'
                         + form("/authenticator", csrf, '<input name="enroll" type="hidden" value="yes">', "Show setup code"))
         data = await fields(request)
-        if data.get("enroll") == "yes" and not verified and not recovery:
+        if data.get("enroll") == "yes" and not verified and (not recovery or config.owner_id):
             factor = await run_in_threadpool(identity.enroll, token)
             review = form("/authenticator", csrf, f'<input name="factor" type="hidden" value="{escape(factor["id"])}">'
                           + code_field, "Verify and finish")
@@ -268,7 +311,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                 encoded = base64.b64encode(svg.encode()).decode()
                 image = (f'<p><img width="200" height="200" src="data:image/svg+xml;base64,{encoded}" '
                          'alt="Pursuit Kit authenticator setup QR code"></p>')
-            return write_cookie(page("Set up an authenticator", image
+            return write_cookie(access("Set up an authenticator", image
                 + f'<p>Scan the code or enter this key in your authenticator app.</p><p><code>{secret}</code></p>'
                 + review), {**state, "enrollment": factor["id"]})
         try:
@@ -276,7 +319,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         except ValueError:
             raise HTTPException(400, "Choose a valid authenticator.") from None
         code = data.get("code", "")
-        if (factor not in verified and factor != state.get("enrollment")) or not code.isascii() or not code.isdigit() or len(code) != 6:
+        if (factor not in verified and (verified or factor != state.get("enrollment"))) or not code.isascii() or not code.isdigit() or len(code) != 6:
             raise HTTPException(400, "Enter a six-digit code for your selected authenticator.")
         upgraded = await run_in_threadpool(identity.verify, token, factor, code)
         claims = await run_in_threadpool(identity.claims, upgraded)
@@ -311,42 +354,58 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     async def reset_password(request):
         if not config.recovery_email:
             raise HTTPException(404, "Password reset email is disabled for this pilot.")
+        setup = request.url.path == "/activate"
+        if setup and not config.owner_id:
+            raise HTTPException(404)
         if request.method == "GET":
             csrf = token_urlsafe(24)
-            return write_cookie(page("Reset password", form("/reset-password", csrf,
-                '<label>Email<input name="email" type="email" required autocomplete="email"></label>', "Send reset link")),
-                {"csrf": csrf})
+            title = "Set up your password" if setup else "Reset password"
+            return write_cookie(access(title,
+                '<p>Enter your workspace email. Open the password reset email in this same browser, then verify with an authenticator app.</p>'
+                + form(request.url.path, csrf, '<label>Email<input name="email" type="email" required autocomplete="email"></label>',
+                       "Send setup link" if setup else "Send reset link")
+                + '<a href="/sign-in">Back to sign in</a>'), {"csrf": csrf})
         data = await fields(request)
-        verifier = token_urlsafe(48)
-        challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
+        email = text(data.get("email", ""), 254, "Email").strip().lower()
+        verifier, params = pkce()
         redirect = quote(config.origin + "/reset-password/callback", safe="")
-        try:
-            await run_in_threadpool(identity.call, "POST", "/recover?redirect_to=" + redirect,
-                {"email": text(data.get("email", ""), 254, "Email"), "code_challenge": challenge, "code_challenge_method": "s256"})
-        except IdentityError:
-            # Same response for known and unknown addresses and delivery failures.
-            pass
-        return write_cookie(page("Check your email", "<p>If a reset link can be sent, open it in this browser and verify with your authenticator.</p>"),
-                            {"csrf": token_urlsafe(24), "verifier": verifier})
+        if not config.owner_id or email == config.owner_email:
+            try:
+                await run_in_threadpool(identity.call, "POST", "/recover?redirect_to=" + redirect,
+                                        {"email": email, **params})
+            except IdentityError:
+                # Avoid disclosing which addresses are registered.
+                pass
+        return write_cookie(access("Check your email",
+            "<p>If a reset link can be sent, open it in this browser. Keep this session open until you finish.</p>"
+            "<p>Check spam and confirm you used your workspace email. Delivery limits apply.</p>"),
+            {"flow": "recovery", "verifier": verifier})
 
-    async def recovery_callback(request):
+    async def auth_callback(request):
         state = read_cookie(request)
+        google = request.url.path == "/auth/google/callback"
+        enabled = config.google_login if google else config.recovery_email
         code = request.query_params.get("code", "")
-        if not config.recovery_email or not state.get("verifier") or not code:
-            raise HTTPException(400, "Start a new password reset in this browser.")
+        if (not enabled or not state.get("verifier") or not code or len(code) > 2048
+                or state.get("flow") != ("google" if google else "recovery")):
+            raise HTTPException(400, "Start again from Sign in using this same browser.")
         token = (await run_in_threadpool(identity.call, "POST", "/token?grant_type=pkce",
                  {"auth_code": code, "code_verifier": state["verifier"]}))["access_token"]
         checked_owner(await run_in_threadpool(identity.claims, token, False))
         return write_cookie(RedirectResponse("/authenticator", 303),
-                            {"csrf": token_urlsafe(24), "stage": "recovery_challenge", "token": token})
+                            {"csrf": token_urlsafe(24), "stage": "challenge" if google else "recovery_challenge",
+                             "token": token, "handle": state.get("handle", "")})
 
     async def recovery_finish(request):
         state = read_cookie(request)
         if state.get("stage") != "recovery_verified":
             raise HTTPException(403, "Open a recovery link and verify your authenticator first.")
         claims = await run_in_threadpool(identity.claims, state["token"])
+        checked_owner(claims)
         if request.method == "GET":
-            return page("Choose a new password", form("/reset-password/finish", state["csrf"],
+            return access("Choose a new password",
+                '<p>Use at least 12 characters. Sign in again after saving. Connected apps will be disconnected.</p>'
+                + form("/reset-password/finish", state["csrf"],
                 '<label>New password<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>',
                 "Save new password"))
         data = await fields(request)
@@ -387,7 +446,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                    f'<label><input type="checkbox" name="tools" value="yes"{enabled}> Allow connected apps '
                    'to read career notes and source excerpts, import facts and save decisions</label>')
         panel = (ROOT / "static" / "career.html").read_text()
-        return page("Career profile", panel + form("/profile", csrf, inputs, "Save profile"))
+        return page("Career profile", panel + '<section class="panel" id="details"><h2>Resume details</h2>'
+                    + form("/profile", csrf, inputs, "Save profile") + "</section>")
 
     async def career_request(request):
         owner = await subject(request)
@@ -565,7 +625,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         Route("/authenticator", authenticator, methods=["GET", "POST"]),
         Route("/sign-out", sign_out, methods=["POST"]),
         Route("/reset-password", reset_password, methods=["GET", "POST"]),
-        Route("/reset-password/callback", recovery_callback),
+        Route("/activate", reset_password, methods=["GET", "POST"]),
+        Route("/reset-password/callback", auth_callback),
+        Route("/auth/google", google_login), Route("/auth/google/callback", auth_callback),
         Route("/reset-password/finish", recovery_finish, methods=["GET", "POST"]),
         Route("/career.js", asset), Route("/career", career_request, methods=["POST"]),
         Route("/profile", profile, methods=["GET", "POST"]),

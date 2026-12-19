@@ -42,7 +42,12 @@ class SupabaseIdentity:
         return self.call("POST", "/token?grant_type=password", {"email": email, "password": password})["access_token"]
 
     def factors(self, token):
-        return self.call("GET", "/user", token=token).get("factors", [])
+        user = self.call("GET", "/user", token=token)
+        if self.settings.owner_id and (user.get("id") != self.settings.owner_id
+                or not user.get("email_confirmed_at")
+                or (user.get("email") or "").lower() != self.settings.owner_email):
+            raise IdentityError("Use the verified workspace account.")
+        return user.get("factors", [])
 
     def enroll(self, token):
         return self.call("POST", "/factors", {"factor_type": "totp", "friendly_name": "Pursuit Kit"}, token)

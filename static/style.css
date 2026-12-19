@@ -88,3 +88,17 @@ dialog::backdrop { background: #142b35a6; }
 #studio pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 #review-status { color: #425e60; }
 @media (max-width: 640px) { #studio .fields { grid-template-columns: 1fr; } }
+
+.topbar { background: #14383f; padding: 1rem; }
+.topbar .brand { display: block; max-width: 62rem; margin: auto; font-weight: 750; color: white; text-decoration: none; }
+.shell code { overflow-wrap: anywhere; }
+.shell input[type=checkbox] { display: inline; width: auto; }
+.shell.access { width: min(28rem, 94%); margin: 6vh auto; padding: clamp(1.2rem, 4vw, 2.2rem); border-radius: 1.25rem; background: white; box-shadow: 0 16px 50px #14383f12; }
+.access h1 { margin: 0; letter-spacing: -.04em; line-height: 1.2; }
+.access p { color: #435961; margin: 1rem 0; }
+.access .divider { display: flex; align-items: center; gap: .75rem; font-size: .9rem; }
+.access .divider::before, .access .divider::after { content: ""; flex: 1; border-top: 1px solid #d3dfdf; }
+.access :is(input, select, button, .button) { border-radius: .7rem; padding: .75rem; }
+.access :is(button, .button) { width: 100%; text-align: center; }
+.access button { margin: .85rem 0; }
+.access :is(button, .button):hover { background: #23686b; color: white; }
