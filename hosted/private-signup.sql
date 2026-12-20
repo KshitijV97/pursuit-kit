@@ -6,6 +6,8 @@ create table pursuit_private.pk_registration (
     slot integer primary key check (slot = 1),
     owner_id text not null unique
 );
+alter table pursuit_private.pk_registration enable row level security;
+create policy read_registration on pursuit_private.pk_registration for select to pursuit_render using (true);
 revoke all on pursuit_private.pk_registration from public, anon, authenticated;
 grant select on pursuit_private.pk_registration to pursuit_render;
 create function pursuit_private.register_owner()
