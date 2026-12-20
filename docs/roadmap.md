@@ -1,6 +1,6 @@
 # Client-led account access
 
-**Status** · Proposed, unimplemented. Applies to Codex, Claude Code, OpenCode and supported web chats. Today the hosted website handles signup, MFA and OAuth consent. Local stdio has no hosted identity.
+**Status** · The [macOS harness](desktop-onboarding.md) implements private onboarding for Codex and Claude Code. The direct HTTP integration still uses browser consent. Other operating systems, OpenCode and web-chat onboarding remain future work.
 
 ## Start signup and complete 2FA from the harness
 

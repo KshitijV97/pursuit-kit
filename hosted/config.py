@@ -29,12 +29,16 @@ class Settings:
     codex_callback_port: int = 19877
     claude_code_callback_port: int = 19878
 
+    @staticmethod
+    def codex_callback(origin, port):
+        # Codex DCR binds the callback path to the exact resource URL.
+        resource = (origin + "/mcp").encode()
+        callback_id = urlsafe_b64encode(sha256(resource).digest()[:9]).decode()
+        return f"http://127.0.0.1:{port}/callback/{callback_id}"
+
     @property
     def codex_redirect(self):
-        # Codex DCR binds the callback path to the exact resource URL.
-        resource = (self.origin + "/mcp").encode()
-        callback_id = urlsafe_b64encode(sha256(resource).digest()[:9]).decode()
-        return f"http://127.0.0.1:{self.codex_callback_port}/callback/{callback_id}"
+        return self.codex_callback(self.origin, self.codex_callback_port)
 
     @property
     def claude_code_redirect(self):

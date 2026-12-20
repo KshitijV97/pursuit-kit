@@ -4,6 +4,7 @@ Start with the outcome you want. The first four guides describe the current impl
 
 | Goal | Read |
 | --- | --- |
+| Start from Codex or Claude Code on macOS | [Private harness onboarding](desktop-onboarding.md) |
 | Create a private account, reconcile sources and produce a resume | [User guide](user-guide.md) |
 | Connect Codex, Claude Code, OpenCode or a browser chat | [Client commands, OAuth and tool permissions](ai-clients.md) |
 | Understand redirects, data boundaries and request sequences | [System design and flows](system.md) |
@@ -11,7 +12,7 @@ Start with the outcome you want. The first four guides describe the current impl
 | Understand ranking, reuse and document rendering | [Local generation architecture](architecture.md) |
 | Configure Render, Postgres, Supabase and optional Stripe | [Deployment runbook](run-hosted-pilot.md) |
 | Run automated tests or validate a deployment | [Verification guide](testing.md) |
-| Plan client-led signup and 2FA | [Authentication backlog](roadmap.md) |
+| Plan additional onboarding platforms | [Authentication backlog](roadmap.md) |
 | Review longer-term product goals | [Chat-first design](chat-first-workflow.md) · [Resume quality](resume-quality-roadmap.md) · [Billing proposal](hosted-billing.md) |
 
 ## Choose a workspace

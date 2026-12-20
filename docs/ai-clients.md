@@ -12,7 +12,7 @@ The model needs access to the files you provide in the chat. LinkedIn snapshots 
 
 ## Codex and Claude Code
 
-For one shared workspace, use the hosted configuration below. Neither client needs a local Python process or a Pursuit Kit model key. Sign up on the hosted site first, confirm the email, enroll an authenticator and save the profile. Enable career editing for connected apps if you want to compare or import notes. Keep the browser and coding client on the same machine for loopback authorization.
+For signup and 2FA on macOS without opening a website, use the [desktop harness](desktop-onboarding.md). The direct HTTP configuration below uses browser authorization. Neither client needs a local Python process or a Pursuit Kit model key. Sign up on the hosted site first, confirm the email, enroll an authenticator and save the profile. Enable career editing for connected apps if you want to compare or import notes. Keep the browser and coding client on the same machine for loopback authorization.
 
 ### Hosted Codex
 

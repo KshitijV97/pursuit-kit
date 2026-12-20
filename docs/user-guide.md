@@ -2,7 +2,9 @@
 
 ## Start privately
 
-**Hosted.** Open `https://YOUR-HOST/sign-up` on a deployment configured for private signup. Use your invited email and a password of at least 12 characters. Open the newest confirmation email, then sign in with that password. On first sign-in, add the QR code or manual key to your authenticator app and enter its six-digit code. Future sign-ins use the enrolled authenticator. Keep the enrollment key and passwords out of chat. The private deployment skips checkout. Google appears only when configured.
+**Codex or Claude Code on macOS.** Ask `pursuit-kit-harness` to start onboarding. Follow the [desktop guide](desktop-onboarding.md) to complete signup, MFA and profile setup.
+
+**Hosted browser.** Open `https://YOUR-HOST/sign-up` on a deployment configured for private signup. Use your invited email and a password of at least 12 characters. Open the newest confirmation email, then sign in with that password. On first sign-in, add the QR code or manual key to your authenticator app and enter its six-digit code. Future sign-ins use the enrolled authenticator. Keep the enrollment key and passwords out of chat. The private deployment skips checkout. Google appears only when configured.
 
 **Local.** Follow [Clone and start](../README.md#clone-and-start) or use the [local MCP commands](ai-clients.md#codex-and-claude-code). Open the local workspace link. Local use requires no hosted login. A root-level Markdown file is not automatically imported. Save the content you want under **Career profile**.
 

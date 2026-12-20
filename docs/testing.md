@@ -50,6 +50,10 @@ python -m unittest discover -s tests -t .
 
 The local test exercises OpenCode, Codex and Claude Code labels, checks seven tools, reconciles an import, saves a draft and checks for zero provider calls. The hosted suite substitutes identity and billing calls. Use [deployment checks](reference.md#operations) for the real providers. For browser regressions, check a same-origin POST succeeds and cross-origin and null-origin submissions fail. Exercise email confirmation and private recovery with a second browser.
 
+## Desktop onboarding
+
+Run `python -m unittest tests.hosted.test_desktop` with the hosted dependencies to exercise signup, cross-client grants, factor checks, recovery, revocation and link validation using synthetic identities. To exercise the offscreen desktop UI install `requirements-harness.txt` too. Verify the real confirmation email, authenticator and Keychain grant privately on a Mac. Keep credentials and screenshots of QR codes out of issue reports.
+
 ## Required checks and ongoing regression
 
 Main already requires **Lint, types, tests and build** and **Regression gate**. Those existing check names now run the unit suite and the sanity integration suite, respectively. The sanity job has a ten-minute timeout, including the browser install. The full **MVP regression** workflow runs after changes land on `main`, on a daily schedule, and on demand. Its result does not gate pull requests. Look in the run summary and the `mvp-acceptance` artifact for each criterion's result.
