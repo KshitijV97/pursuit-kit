@@ -55,7 +55,7 @@ class Settings:
         email = environ.get("PURSUIT_OWNER_EMAIL", "").strip().lower()
         if bool(owner) != bool(email) or (email and not re.fullmatch(r"[^@\s]+@[^@\s]+", email)):
             raise RuntimeError("Configure both PURSUIT_OWNER_ID and PURSUIT_OWNER_EMAIL for private access.")
-        if owner:
+        if owner and owner != "signup":
             owner = str(UUID(owner))
         missing = [key for key, value in values.items() if not value and not (owner and key.startswith("STRIPE_"))]
         if missing:

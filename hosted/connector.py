@@ -13,7 +13,7 @@ from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 
 from app import UserError
-from hosted.store import Account, Authorization, Grant, OAuthClient
+from hosted.store import Account, Authorization, Grant, OAuthClient, private_owner
 
 SCOPE = "resume"
 SCOPES = [SCOPE, "offline_access"]
@@ -150,7 +150,7 @@ class WorkspaceOAuth:
     def lookup_access(self, token):
         with self.sessions() as db:
             row = db.get(Grant, digest(token))
-            if row and row.access_until > time() and (not self.settings.owner_id or row.owner == self.settings.owner_id):
+            if row and row.access_until > time() and (not self.settings.owner_id or row.owner == private_owner(db, self.settings.owner_id)):
                 client = db.get(OAuthClient, row.client_id)
                 if not client or client.configuration["redirect_uris"][0] not in self.callbacks:
                     return None

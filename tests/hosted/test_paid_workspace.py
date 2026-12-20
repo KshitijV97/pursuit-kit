@@ -185,6 +185,64 @@ class HostedAcceptance(unittest.TestCase):
             with self.assertRaises(IdentityError):
                 identity.factors("token")
 
+    def test_invited_signup_requires_confirmed_pinned_identity(self):
+        from dataclasses import replace
+        from sqlalchemy import text
+        settings = replace(self.settings, owner_id="signup", owner_email="owner@example.test")
+        with self.sessions.begin() as db:
+            db.execute(text("ATTACH DATABASE ':memory:' AS pursuit_private"))
+            db.execute(text("CREATE TABLE pursuit_private.pk_registration(slot integer, owner_id text)"))
+        app = create_app(settings, self.sessions, self.identity)
+        with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
+            self.assertEqual(client.get("/activate").headers["location"], "/sign-up")
+            data = {"email": "other@example.test", "password": "example-new-password"}
+            self.form("/sign-up", data, client=client)
+            self.assertFalse(self.identity.calls)
+            data["email"] = settings.owner_email
+            self.form("/sign-up", data, client=client)
+            _, path, body, _ = self.identity.calls[-1]
+            self.assertTrue(path.startswith("/signup?"))
+            self.assertEqual(parse_qs(urlsplit(path).query)["redirect_to"], [ORIGIN + "/sign-up/confirmed"])
+            self.assertEqual(body["code_challenge_method"], "s256")
+            client.cookies.clear()
+            self.assertEqual(client.get("/sign-up/confirmed?code=test").headers["location"], "/sign-in")
+            self.assertEqual(client.get("/profile").status_code, 401)
+            data["password"] = "test-password"
+            self.assertEqual(self.form("/sign-in", data, client=client).status_code, 403)
+            with self.sessions.begin() as db:
+                db.execute(text("INSERT INTO pursuit_private.pk_registration VALUES (1, :id)"), {"id": OWNER})
+            self.login(client=client)
+            self.assertIn("Welcome to Pursuit Kit", client.get("/").text)
+            self.assertIn("Private workspace", client.get("/?skip=1").text)
+
+    def test_owner_recovery_from_another_browser(self):
+        from dataclasses import replace
+        settings = replace(self.settings, owner_id=OWNER, owner_email="owner@example.test")
+        app = create_app(settings, self.sessions, self.identity)
+        with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
+            self.form("/activate", {"email": settings.owner_email}, client=client)
+            _, path, params, _ = self.identity.calls[-1]
+            callback = parse_qs(urlsplit(path).query)["redirect_to"][0]
+            client.cookies.clear()  # Gmail opened the link outside the requesting browser.
+            result = client.get(callback + "?code=fresh")
+            self.assertEqual(result.status_code, 303, result.text)
+            self.assertEqual(result.headers["location"], "/authenticator")
+            verifier = self.identity.calls[-1][2]["code_verifier"]
+            self.assertNotIn(verifier, callback)
+            self.assertNotIn(settings.owner_email, callback)
+            challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
+            self.assertEqual(challenge, params["code_challenge"])
+            self.assertEqual(client.get("/reset-password/finish").status_code, 403)
+            self.assertEqual(client.get("/profile").status_code, 401)
+            calls = len(self.identity.calls)
+            for invalid in (callback + "broken?code=x", callback + "?error=expired"):
+                self.assertEqual(client.get(invalid).status_code, 400)
+            self.assertEqual(len(self.identity.calls), calls)
+            with patch("time.time", return_value=time.time() + 3700):
+                self.assertEqual(client.get(callback + "?code=x").status_code, 400)
+            with patch.object(self.identity, "call", side_effect=IdentityError("expired")):
+                self.assertIn("Request a new link", client.get(callback + "?code=used").text)
+
     def test_private_google_and_activation(self):
         from dataclasses import replace
         settings = replace(self.settings, owner_id=OWNER, owner_email="owner@example.test", google_login=True)
@@ -216,7 +274,8 @@ class HostedAcceptance(unittest.TestCase):
             self.form("/activate", {"email": "Owner@example.test"}, client=client)
             self.assertTrue(self.identity.calls[-1][1].startswith("/recover?"))
             self.assertEqual(client.get("/auth/google/callback?code=x").status_code, 400)
-            client.get("/reset-password/callback?code=x")
+            callback = parse_qs(urlsplit(self.identity.calls[-1][1]).query)["redirect_to"][0]
+            client.get(callback + "?code=x")
             with patch.object(self.identity, "factors", return_value=[]):
                 setup = self.form("/authenticator", {"enroll": "yes"}, client=client)
                 self.assertIn("DEMO-KEY", setup.text)

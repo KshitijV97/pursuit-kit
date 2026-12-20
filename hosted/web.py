@@ -32,7 +32,7 @@ from hosted.config import Settings
 from hosted.connector import WorkspaceOAuth, SCOPE, SCOPES
 from hosted.identity import IdentityError, SupabaseIdentity
 from hosted.resumes import prepare, save_draft, update_draft, workspace
-from hosted.store import Account, Run, database
+from hosted.store import Account, Run, database, private_owner
 
 
 class SecurityHeaders:
@@ -166,9 +166,11 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     def checked_owner(claims):
         owner = str(UUID(claims["sub"]))
-        if config.owner_id and (owner != config.owner_id or not config.owner_email
-                                or (claims.get("email") or "").lower() != config.owner_email):
-            raise HTTPException(403, "This workspace is private.")
+        if config.owner_id:
+            with sessions() as db:
+                allowed = private_owner(db, config.owner_id)
+            if owner != allowed or not config.owner_email or (claims.get("email") or "").lower() != config.owner_email:
+                raise HTTPException(403, "This workspace is private.")
         return owner
 
     async def subject(request, fail=True):
@@ -245,8 +247,10 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             links = ""
             if config.recovery_email:
                 links = '<p><a href="/reset-password">Forgot password?</a></p>'
-                if config.owner_id:
+                if config.owner_id and config.owner_id != "signup":
                     links += '<p>First visit? <a href="/activate">Set up your password</a></p>'
+            if config.owner_id == "signup":
+                links += '<p>First visit? <a href="/sign-up">Create your account</a></p>'
             intro = '<p>Use the email reserved for your private workspace.</p>' if config.owner_id else ""
             return write_cookie(access("Sign in", intro + google + form("/sign-in", csrf,
                 '<label>Email<input type="email" name="email" required autocomplete="username"></label>'
@@ -352,7 +356,49 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         response.delete_cookie(cookie, secure=secure, httponly=True, samesite="lax", path="/")
         return response
 
+    async def sign_up(request):
+        if config.owner_id != "signup":
+            raise HTTPException(404)
+        if request.method == "GET":
+            csrf = token_urlsafe(24)
+            return write_cookie(access("Create your account",
+                '<p>Use your invited email address. Choose a password with at least 12 characters.</p>'
+                + form("/sign-up", csrf,
+                    '<label>Email<input type="email" name="email" autocomplete="username" required></label>'
+                    '<label>Password<input type="password" name="password" minlength="12" maxlength="1024" '
+                    'autocomplete="new-password" required></label>', "Create account")
+                + '<a href="/sign-in">Already registered? Sign in</a>'), {"csrf": csrf})
+        data = await fields(request)
+        email = text(data.get("email", ""), 254, "Email").lower()
+        password = data.get("password", "")
+        if not isinstance(password, str) or not 12 <= len(password) <= 1024:
+            raise HTTPException(400, "Use a password of at least twelve characters.")
+        if email == config.owner_email:
+            # Confirmation only. No email callback can establish a browser session.
+            _, params = pkce()
+            target = quote(config.origin + "/sign-up/confirmed", safe="")
+            try:
+                await run_in_threadpool(identity.call, "POST", "/signup?redirect_to=" + target,
+                                        {"email": email, "password": password, **params})
+            except IdentityError:
+                return page("Signup unavailable",
+                    '<p>Registration could not be completed. Check your password or try later. '
+                    'If you already registered, sign in or reset your password.</p>'
+                    '<a href="/sign-up">Try again</a> · <a href="/sign-in">Sign in</a>', 400, compact=True)
+        return write_cookie(access("Confirm your email",
+            '<p>Check your invited inbox for a confirmation link. Open it in any browser, then sign in '
+            'with your password to set up your authenticator.</p><a href="/sign-in">Sign in</a>'), {})
+
+    async def confirmed(request):
+        if config.owner_id != "signup":
+            raise HTTPException(404)
+        if not request.query_params.get("code"):
+            return page("Check your confirmation link", '<a href="/sign-up">Return to signup</a>', 400, compact=True)
+        return RedirectResponse("/sign-in", 303)
+
     async def reset_password(request):
+        if config.owner_id == "signup" and request.url.path == "/activate":
+            return RedirectResponse("/sign-up", 303)
         if not config.recovery_email:
             raise HTTPException(404, "Password reset email is disabled for this pilot.")
         setup = request.url.path == "/activate"
@@ -361,15 +407,22 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         if request.method == "GET":
             csrf = token_urlsafe(24)
             title = "Set up your password" if setup else "Reset password"
+            where = "any browser" if config.owner_id else "this same browser"
             return write_cookie(access(title,
-                '<p>Enter your workspace email. Open the password reset email in this same browser, then verify with an authenticator app.</p>'
+                f'<p>Enter your workspace email. Open the latest link in {where}, then verify with an authenticator app.</p>'
                 + form(request.url.path, csrf, '<label>Email<input name="email" type="email" required autocomplete="email"></label>',
                        "Send setup link" if setup else "Send reset link")
                 + '<a href="/sign-in">Back to sign in</a>'), {"csrf": csrf})
         data = await fields(request)
         email = text(data.get("email", ""), 254, "Email").strip().lower()
         verifier, params = pkce()
-        redirect = quote(config.origin + "/reset-password/callback", safe="")
+        callback = config.origin + "/reset-password/callback"
+        if config.owner_id:
+            # Bind the verifier to this private deployment. The provider still requires
+            # its matching one-time code and the app independently requires MFA.
+            payload = json.dumps({"recovery": verifier, "owner": config.owner_id}).encode()
+            callback += "/" + seal.encrypt(payload).decode().rstrip("=")
+        redirect = quote(callback, safe="")
         if not config.owner_id or email == config.owner_email:
             try:
                 await run_in_threadpool(identity.call, "POST", "/recover?redirect_to=" + redirect,
@@ -377,21 +430,42 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             except IdentityError:
                 # Avoid disclosing which addresses are registered.
                 pass
+        where = "any browser" if config.owner_id else "this browser"
         return write_cookie(access("Check your email",
-            "<p>If a reset link can be sent, open it in this browser. Keep this session open until you finish.</p>"
+            f"<p>If a reset link can be sent, open the latest link in {where}.</p>"
             "<p>Check spam and confirm you used your workspace email. Delivery limits apply.</p>"),
-            {"flow": "recovery", "verifier": verifier})
+            {} if config.owner_id else {"flow": "recovery", "verifier": verifier})
 
     async def auth_callback(request):
         state = read_cookie(request)
         google = request.url.path == "/auth/google/callback"
         enabled = config.google_login if google else config.recovery_email
         code = request.query_params.get("code", "")
-        if (not enabled or not state.get("verifier") or not code or len(code) > 2048
-                or state.get("flow") != ("google" if google else "recovery")):
-            raise HTTPException(400, "Start again from Sign in using this same browser.")
-        token = (await run_in_threadpool(identity.call, "POST", "/token?grant_type=pkce",
-                 {"auth_code": code, "code_verifier": state["verifier"]}))["access_token"]
+        if not enabled:
+            raise HTTPException(404)
+        if not google and config.owner_id:
+            ticket = request.path_params.get("ticket", "")
+            try:
+                if not ticket or len(ticket) > 1024:
+                    raise InvalidToken
+                payload = json.loads(seal.decrypt((ticket + "=" * (-len(ticket) % 4)).encode(), ttl=3600))
+                if payload.get("owner") != config.owner_id:
+                    raise InvalidToken
+                state = {"flow": "recovery", "verifier": payload["recovery"]}
+            except (InvalidToken, ValueError, KeyError):
+                state = {}
+        try:
+            if (not state.get("verifier") or not code or len(code) > 2048
+                    or state.get("flow") != ("google" if google else "recovery")):
+                raise IdentityError("Invalid callback")
+            token = (await run_in_threadpool(identity.call, "POST", "/token?grant_type=pkce",
+                     {"auth_code": code, "code_verifier": state["verifier"]}))["access_token"]
+        except IdentityError:
+            if google:
+                raise HTTPException(400, "Start Google sign-in again in this browser.") from None
+            return page("This link is no longer valid",
+                '<p>Use your most recent password email. Each link works once.</p>'
+                '<a class="button" href="/reset-password">Request a new link</a>', 400, compact=True)
         checked_owner(await run_in_threadpool(identity.claims, token, False))
         return write_cookie(RedirectResponse("/authenticator", 303),
                             {"csrf": token_urlsafe(24), "stage": "challenge" if google else "recovery_challenge",
@@ -626,6 +700,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         Route("/authenticator", authenticator, methods=["GET", "POST"]),
         Route("/sign-out", sign_out, methods=["POST"]),
         Route("/reset-password", reset_password, methods=["GET", "POST"]),
+        Route("/sign-up", sign_up, methods=["GET", "POST"]),
+        Route("/sign-up/confirmed", confirmed),
+        Route("/reset-password/callback/{ticket}", auth_callback),
         Route("/activate", reset_password, methods=["GET", "POST"]),
         Route("/reset-password/callback", auth_callback),
         Route("/auth/google", google_login), Route("/auth/google/callback", auth_callback),

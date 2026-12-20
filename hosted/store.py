@@ -11,6 +11,13 @@ class Base(DeclarativeBase):
     pass
 
 
+def private_owner(session, configured):
+    if configured != "signup":
+        return configured
+    # Installed by the operator. Only the database signup trigger writes this row.
+    return session.scalar(text("SELECT owner_id FROM pursuit_private.pk_registration WHERE slot = 1"))
+
+
 class Account(Base):
     __tablename__ = "pk_accounts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -23,7 +30,7 @@ class Account(Base):
     def paid(self):
         session = object_session(self)
         owner = session.info.get("owner_id") if session else None
-        return self.id == owner if owner else self.paid_until > time()
+        return self.id == private_owner(session, owner) if owner else self.paid_until > time()
 
 
 class Run(Base):

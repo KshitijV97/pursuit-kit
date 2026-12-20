@@ -43,7 +43,7 @@ class SupabaseIdentity:
 
     def factors(self, token):
         user = self.call("GET", "/user", token=token)
-        if self.settings.owner_id and (user.get("id") != self.settings.owner_id
+        if self.settings.owner_id and ((self.settings.owner_id != "signup" and user.get("id") != self.settings.owner_id)
                 or not user.get("email_confirmed_at")
                 or (user.get("email") or "").lower() != self.settings.owner_email):
             raise IdentityError("Use the verified workspace account.")
