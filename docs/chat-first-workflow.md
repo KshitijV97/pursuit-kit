@@ -75,7 +75,7 @@ Open to the most relevant unfinished work. Keep a narrow navigation area for **C
 
 ## Integration checks
 
-The current [hosted tools](../hosted/web.py) prepare evidence, submit a draft and open the workspace. [Authorization](../hosted/connector.py) accepts a configured Claude callback. The [local handoff](ai-clients.md) exchanges files with an AI client. Additional clients, cross-source decisions and conversational profile edits are proposed work.
+The [current seven tools](reference.md#mcp-contract) handle source comparison, saved decisions, draft preparation, submission and workspace links. See [client setup](ai-clients.md) for the hosted callback allowlist, local stdio and file handoff. The following scenarios describe the target experience. In-chat approval, download issuance, automatic LinkedIn sync and [client-led signup and MFA](roadmap.md) remain future work.
 
 Use one shared set of Model Context Protocol (MCP) tools. Authorize each client separately against the same account and allow independent revocation. Scope every operation to the authenticated owner. Give the chat only the evidence needed for the active task. Keep contact fields out of writing requests and include them in the user's final preview and files. Repeated tool calls must not duplicate imports, approvals or edits.
 

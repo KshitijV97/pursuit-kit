@@ -1,5 +1,7 @@
 # Paid hosted Pursuit Kit
 
+This proposal applies to the optional paid pilot. Private owner deployments skip Stripe and checkout.
+
 Launch with one paid plan at a test price of **CA$15 per month**. The subscription covers a private career workspace, approved-resume reuse, evidence review, history, and Word and PDF exports. The same subscription works on the website and through supported AI clients. The local, self-hosted app and approved-document downloads remain available.
 
 ## Who pays for the model

@@ -2,9 +2,11 @@
 
 Pursuit Kit turns your career notes and a job description into a tailored software engineering or AI platform engineering resume. Review each bullet beside its source, then export the same approved resume as a PDF or editable Word document.
 
+[Documentation index](docs/README.md) · [User guide](docs/user-guide.md) · [System diagrams](docs/system.md) · [Interface reference](docs/reference.md) · [Authentication backlog](docs/roadmap.md)
+
 ## Use your own AI chat
 
-[Connect OpenCode Desktop locally or configure Claude.ai, ChatGPT, Gemini and OpenCode against one hosted workspace](docs/ai-clients.md). Ask your chat to compare sources and write the resume. Pursuit Kit validates and saves the draft without using the website's AI key. The local OpenCode connection can start the app for you. Web clients require a separate HTTPS deployment and an eligible account.
+[Connect Codex, Claude Code or OpenCode locally, or configure hosted chat clients](docs/ai-clients.md). Ask your chat to compare sources and write the resume. Pursuit Kit validates and saves the draft without using the website's AI key. The local OpenCode connection can start the app for you. Web clients require a separate HTTPS deployment and an eligible account.
 
 ## Clone and start
 

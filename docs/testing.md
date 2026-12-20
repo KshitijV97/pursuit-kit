@@ -36,6 +36,20 @@ python -m scripts.acceptance regression
 
 The regression command writes `test-results/acceptance.json` with one verdict per criterion. On Linux, use `python -m playwright install --with-deps chromium` if your machine needs browser libraries.
 
+## Hosted and MCP verification
+
+Install both sets of dependencies in the activated environment for full discovery. The hosted browser test uses Chromium and an in-process test server. Stdio tests launch the adapter in a separate process with temporary profile data.
+
+```sh
+python -m pip install -r requirements-test.txt -r requirements-hosted.txt
+python -m playwright install chromium
+python -m unittest tests.hosted.test_local_mcp -v
+python -m unittest tests.hosted.test_paid_workspace -v
+python -m unittest discover -s tests -t .
+```
+
+The local test exercises OpenCode, Codex and Claude Code labels, checks seven tools, reconciles an import, saves a draft and checks for zero provider calls. The hosted suite substitutes identity and billing calls. Use [deployment checks](reference.md#operations) for the real providers. For browser regressions, check a same-origin POST succeeds and cross-origin and null-origin submissions fail. Exercise email confirmation and private recovery with a second browser.
+
 ## Required checks and ongoing regression
 
 Main already requires **Lint, types, tests and build** and **Regression gate**. Those existing check names now run the unit suite and the sanity integration suite, respectively. The sanity job has a ten-minute timeout, including the browser install. The full **MVP regression** workflow runs after changes land on `main`, on a daily schedule, and on demand. Its result does not gate pull requests. Look in the run summary and the `mvp-acceptance` artifact for each criterion's result.

@@ -36,6 +36,7 @@ from job_match import EVIDENCE_LIMIT, match_job, skill_tags, specific_claim_issu
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8765
+LOCAL_MCP_CLIENTS = ("OpenCode", "Codex", "Claude Code")
 MODEL = "glm-5.3-flash"
 LIMIT = 6_000_000
 GO_API = "https://opencode.ai/inference/go"
@@ -1665,8 +1666,8 @@ def new_server(port, data_dir, model_call=generate_go, job_fetch=fetch_job, shor
                    "usage": usage, "bullets": bullets, "approved": False, "revision": 0,
                    "requirements": display_job_brief(brief, draft_records),
                    "draftOptions": {"reference": ref_id, "reuseHistory": history_choice, "reuseSafeList": use_safe_list}}
-            if agent_draft is not None and payload.get("client") == "OpenCode":
-                run["client"] = "OpenCode"
+            if agent_draft is not None and payload.get("client") in LOCAL_MCP_CLIENTS:
+                run["client"] = payload["client"]
             if history_choice or use_safe_list:
                 run["reuse"] = {"kept": len(reused), "unverified": skipped}
             if issues:

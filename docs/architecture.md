@@ -1,4 +1,6 @@
-# How Pursuit Kit generates a resume
+# Local resume generation
+
+For the hosted architecture, see [system design](system.md).
 
 Pursuit Kit keeps your career notes, approved resumes, and drafts on your computer. The job posting helps select what to highlight. The career profile supplies the evidence.
 

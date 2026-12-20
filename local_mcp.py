@@ -1,4 +1,4 @@
-"""OpenCode's local stdio adapter. It only submits client-written drafts."""
+"""Pursuit Kit's local stdio adapter. It only submits client-written drafts."""
 import argparse
 import json
 from contextlib import ExitStack
@@ -7,11 +7,11 @@ from threading import Thread
 
 from mcp.server.fastmcp import FastMCP
 
-from app import PORT, ROOT, UserError, new_server
+from app import LOCAL_MCP_CLIENTS, PORT, ROOT, UserError, new_server
 from chat_tools import INSTRUCTIONS, preview, register_tools
 
 
-def build_server(port, stack, start=False):
+def build_server(port, stack, start=False, client="OpenCode"):
     base = f"http://127.0.0.1:{port}"
     mcp = FastMCP("Pursuit Kit", instructions=INSTRUCTIONS)
 
@@ -51,7 +51,7 @@ def build_server(port, stack, start=False):
         call("/api/career", {"action": "review"})
         return base
 
-    register_tools(mcp, lambda: (None, "OpenCode"), lambda owner, body: call("/api/career", body),
+    register_tools(mcp, lambda: (None, client), lambda owner, body: call("/api/career", body),
                    lambda owner, job: call("/api/harness/context", {"job": job}), submit, workspace_url)
     return mcp
 
@@ -60,8 +60,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--start", action="store_true", help="Start the local app on first use if needed.")
+    parser.add_argument("--client", choices=LOCAL_MCP_CLIENTS, default="OpenCode",
+                        help="Display label for the calling client, independent of model selection.")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("Use a port between 1 and 65535.")
     with ExitStack() as stack:
-        build_server(args.port, stack, args.start).run(transport="stdio")
+        build_server(args.port, stack, args.start, args.client).run(transport="stdio")

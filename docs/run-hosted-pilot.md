@@ -1,10 +1,10 @@
-# Run the paid hosted pilot
+# Run the hosted workspace
 
-The hosted app is separate from the local workspace. The pilot uses Supabase email/password plus a TOTP authenticator, Stripe test mode, and a shared MCP endpoint. The local app continues to run with `python3 app.py`.
+The hosted app is separate from the local workspace. Both modes use Supabase Auth, a TOTP authenticator and a shared MCP endpoint. Choose private self-registration, a pre-provisioned private user or the Stripe test pilot. The local app continues to run with `python3 app.py`.
 
 ## Private workspace on the free tiers
 
-Set `PURSUIT_OWNER_ID` to the single allowed Supabase Auth user UUID in the service environment. Also set `PURSUIT_OWNER_EMAIL` to that user's confirmed email before deploying. Private mode requires both settings. Disable public signups, anonymous access and manual identity linking. Keep email confirmation enabled. Both login methods require an authenticator. With this ID set, omit all three Stripe variables and skip checkout. Billing routes are disabled. The paid pilot configuration below still applies to deployments without an owner ID.
+For a pre-provisioned user, set `PURSUIT_OWNER_ID` to the single allowed Supabase Auth user UUID in the service environment. Also set `PURSUIT_OWNER_EMAIL` to that user's confirmed email before deploying. Private mode requires both settings. Disable public signups, anonymous access and manual identity linking. Keep email confirmation enabled. Both login methods require an authenticator. With this ID set, omit all three Stripe variables and skip checkout. Billing routes are disabled. The paid pilot configuration below still applies to deployments without an owner ID.
 
 Set the Supabase Site URL to the hosted origin. Allow the full HTTPS URLs for `/reset-password/callback/*` (one opaque segment) and `/auth/google/callback`. Keep access logs disabled for authentication links. Recovery uses a sealed verifier valid for at most an hour and a matching one-time Supabase code. The latest email can be opened on another device. Verification still requires the enrolled authenticator. Recovery revokes connector grants.
 
@@ -25,6 +25,8 @@ The app uses the [Supabase database CA](https://supabase-downloads.s3-ap-southea
 
 ## Free-tier deployment
 
+The steps below describe the paid test pilot. For private signup, use the [registration procedure](#private-self-registration-on-an-empty-project) instead of creating a user in the dashboard. Skip Stripe setup and checkout for both private modes. Configure Render manually for private mode because the example blueprint prompts for Stripe keys.
+
 Use a Render Free web service for the app and a Supabase Free project for PostgreSQL and Auth. Use the included Render HTTPS hostname. The Render filesystem is ephemeral, so hosted data lives in a private PostgreSQL schema. Free Render services can take about a minute to wake after inactivity. Open the website before connecting Claude or testing checkout. Supabase can pause after a week of inactivity. [Render free-tier limits](https://render.com/docs/free) · [Supabase Free limits](https://supabase.com/pricing)
 
 1. **Supabase.** Create a Free project. Enable email/password with Basic MFA and turn off public user registration for the pilot. In Auth Users, create a confirmed pilot user with a private, unique initial password. The first sign-in enrolls a TOTP authenticator. Use an asymmetric ES256 or RS256 signing key so the app can verify browser sessions with the published JWKS. Leave Supabase's OAuth server disabled. Each connected client gets a separate Pursuit Kit OAuth grant. [Supabase TOTP](https://supabase.com/docs/guides/auth/auth-mfa/totp) · [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys)
@@ -39,7 +41,7 @@ Ask Claude to tailor a resume to a pasted job description. The connector fetches
 
 For an owner-only pilot, Supabase's default SMTP sends reset mail to project organization members. It currently limits sending to two messages per hour. Use the project owner's email as the pilot sign-in to test that route at no added charge. Add `https://<host>/reset-password/callback/*` to Supabase's redirect allowlist, then enable `RECOVERY_EMAIL_ENABLED=true` after checking delivery. Supabase sends the email directly. Render needs no mail account. The existing TOTP factor is still required. [Supabase email delivery limits](https://supabase.com/docs/guides/auth/auth-smtp)
 
-For customer email, connect custom SMTP and verify a sender before opening up the pilot. A free sending allowance can work if you already control a domain. For example, Resend's test sender delivers only to your own account email. Keep recovery disabled for external testers until a verified sender is configured, and use the project owner's manual pilot recovery process. [Resend test-sender limits](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)
+For the paid pilot allow the exact `/reset-password/callback` URL without a ticket and use the requesting browser. For customer email, connect custom SMTP and verify a sender before opening up the pilot. A free sending allowance can work if you already control a domain. For example, Resend's test sender delivers only to your own account email. Keep recovery disabled for external testers until a verified sender is configured, and use the project owner's manual pilot recovery process. [Resend test-sender limits](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)
 
 ## Local test
 
@@ -47,7 +49,8 @@ Create `.env.hosted` from the example. Use loopback HTTP and SQLite for local te
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-hosted.txt
+.venv/bin/python -m pip install -r requirements-hosted.txt -r requirements-test.txt
+.venv/bin/python -m playwright install chromium
 mkdir -p .pursuit-kit
 .venv/bin/python -m unittest discover -s tests/hosted -v
 .venv/bin/python -m uvicorn hosted.web:create_app --factory --env-file .env.hosted --no-access-log
