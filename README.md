@@ -6,7 +6,7 @@ Pursuit Kit turns your career notes and a job description into a tailored softwa
 
 ## Use your own AI chat
 
-[Connect Codex, Claude Code or OpenCode locally, or configure hosted chat clients](docs/ai-clients.md). Ask your chat to compare sources and write the resume. Pursuit Kit validates and saves the draft without using the website's AI key. The local OpenCode connection can start the app for you. Web clients require a separate HTTPS deployment and an eligible account.
+[Connect Codex, Claude Code and OpenCode locally or directly to the shared hosted workspace, or configure web chat clients](docs/ai-clients.md). Ask your chat to compare sources and write the resume. Pursuit Kit validates and saves the draft without using the website's AI key. The local OpenCode connection can start the app for you. Web clients require a separate HTTPS deployment and an eligible account.
 
 ## Clone and start
 

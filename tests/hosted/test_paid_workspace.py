@@ -101,7 +101,7 @@ class HostedAcceptance(unittest.TestCase):
         client_id = registered.json()["client_id"]
         challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
         response = self.client.get("/authorize", params={"client_id": client_id,
-            "redirect_uri": redirect, "response_type": "code", "scope": "resume offline_access" if redirect == self.settings.chatgpt_redirect else "resume",
+            "redirect_uri": redirect, "response_type": "code", "scope": "resume offline_access" if redirect in (self.settings.chatgpt_redirect, self.settings.codex_redirect) else "resume",
             "code_challenge": challenge, "code_challenge_method": "S256", "resource": ORIGIN + "/mcp", "state": "test-state"})
         self.assertEqual(response.status_code, 302, response.text)
         return client_id, urlsplit(response.headers["location"]).path + "?" + urlsplit(response.headers["location"]).query
@@ -283,11 +283,44 @@ class HostedAcceptance(unittest.TestCase):
                 self.assertEqual(r.headers["location"], "/reset-password/finish")
                 self.assertEqual(client.get("/profile").status_code, 401)
 
+    def test_coding_client_callback_pins(self):
+        from dataclasses import replace
+        callbacks = self.settings.callbacks
+        self.assertEqual(callbacks["http://127.0.0.1:19877/callback/2uFH-LY2Q5Uq"], "Codex")
+        self.assertEqual(callbacks["http://localhost:19878/callback"], "Claude Code")
+        self.assertNotIn(self.settings.codex_redirect, replace(self.settings, origin="https://other.test").callbacks)
+        for overrides in ({"codex_callback_port": 80}, {"claude_code_callback_port": 65536},
+                          {"codex_callback_port": 19878}, {"claude_code_callback_port": 19876}):
+            with self.assertRaises(RuntimeError):
+                _ = replace(self.settings, **overrides).callbacks
+        for redirect in ("http://127.0.0.1:19877/callback", "http://localhost:19878/callback?next=other",
+                         "http://localhost.example.org:19878/callback", "http://127.0.0.1:19878/callback",
+                         "http://localhost:19879/callback", self.settings.codex_redirect + "x"):
+            result = self.client.post("/register", json={"redirect_uris": [redirect],
+                "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none"})
+            self.assertEqual(result.status_code, 400, redirect)
+
+    def test_private_coding_clients_share_workspace(self):
+        from dataclasses import replace
+        from sqlalchemy import text
+        settings = replace(self.settings, owner_id="signup", owner_email="owner@example.test")
+        with self.sessions.begin() as db:
+            db.execute(text("ATTACH DATABASE ':memory:' AS pursuit_private"))
+            db.execute(text("CREATE TABLE pursuit_private.pk_registration(slot integer, owner_id text)"))
+            db.execute(text("INSERT INTO pursuit_private.pk_registration VALUES (1, :id)"), {"id": OWNER})
+        with TestClient(create_app(settings, self.sessions, self.identity), base_url=ORIGIN,
+                        follow_redirects=False) as private, patch.object(self, "client", private):
+            self.check_shared_workspace(private_mode=True)
+
     def test_all_callbacks_use_same_workspace_and_revoke_independently(self):
+        self.check_shared_workspace(private_mode=False)
+
+    def check_shared_workspace(self, private_mode):
         self.login()
         self.form("/profile", {**PROFILE, "tools": "yes"})
-        with self.sessions.begin() as db:
-            db.get(Account, OWNER).paid_until = int(time.time()) + 600
+        if not private_mode:
+            with self.sessions.begin() as db:
+                db.get(Account, OWNER).paid_until = int(time.time()) + 600
         metadata = self.client.get("/.well-known/oauth-authorization-server").json()
         self.assertEqual(metadata["registration_endpoint"], ORIGIN + "/register")
         self.assertIn("S256", metadata["code_challenge_methods_supported"])
@@ -306,8 +339,17 @@ class HostedAcceptance(unittest.TestCase):
             response = self.form("/connect/client", {"request": handle, "allow": "yes"}, html)
             self.assertTrue(response.headers["location"].startswith(redirect + "?"))
             code = parse_qs(urlsplit(response.headers["location"]).query)["code"][0]
-            token = self.client.post("/token", data={"grant_type": "authorization_code", "client_id": client_id,
-                "code": code, "redirect_uri": redirect, "code_verifier": verifier}).json()["access_token"]
+            grant = self.client.post("/token", data={"grant_type": "authorization_code", "client_id": client_id,
+                "code": code, "redirect_uri": redirect, "code_verifier": verifier}).json()
+            token = grant["access_token"]
+            if name in ("Codex", "Claude Code"):
+                refresh = {"grant_type": "refresh_token", "client_id": client_id, "refresh_token": grant["refresh_token"]}
+                rotated = self.client.post("/token", data=refresh)
+                self.assertEqual(rotated.status_code, 200)
+                self.assertEqual(self.client.post("/token", data=refresh).status_code, 400)
+                self.assertEqual(self.rpc(token, "tools/list", {}).status_code, 401)
+                token = rotated.json()["access_token"]
+                self.assertEqual(len(self.rpc(token, "tools/list", {}).json()["result"]["tools"]), 7)
             clients[name] = (client_id, token)
 
         def call(name, tool, **args):
@@ -330,6 +372,11 @@ class HostedAcceptance(unittest.TestCase):
             view = call("OpenCode", "resolve_career", revision=view["revision"], id=primary["id"],
                         value=primary["selected"])
             self.assertFalse(view["pending"])
+            updated = call("Codex", "import_career", revision=view["revision"], kind="Note", label="CLI test",
+                           group=view["groups"][0]["id"], content="Maintained deployment pipelines.")
+            other_view = call("Claude Code", "review_career")
+            self.assertEqual(updated["revision"], other_view["revision"])
+            self.assertIn("Maintained deployment pipelines.", str(other_view["pending"]))
             for name in clients:
                 prepared = call(name, "prepare_resume", job_description=JOB)
                 self.assertEqual(prepared["evidence"][0]["id"], OUTPUT["bullets"][0]["id"])
@@ -343,6 +390,10 @@ class HostedAcceptance(unittest.TestCase):
                                    self.client.get("/").text).status_code, 303)
         self.assertEqual(self.rpc(clients["Gemini"][1], "tools/list", {}).status_code, 401)
         self.assertTrue(call("Claude", "review_career")["resolved"])
+        self.assertEqual(self.form("/connect/disconnect", {"client": clients["Codex"][0]},
+                                   self.client.get("/").text).status_code, 303)
+        self.assertEqual(self.rpc(clients["Codex"][1], "tools/list", {}).status_code, 401)
+        self.assertTrue(call("Claude Code", "review_career")["resolved"])
 
     def test_paid_claude_draft_exports_for_same_totp_account(self):
         self.login()

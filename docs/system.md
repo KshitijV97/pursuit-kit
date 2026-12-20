@@ -137,6 +137,33 @@ With no running server and no startup flag, the call ends at the startup error. 
 
 ## Hosted connector authorization
 
+The two coding clients connect directly to the same HTTPS resource. Each gets a distinct registration and grant. Callback labels are routing information, not verified model identities. Access requires user consent and PKCE.
+
+```mermaid
+sequenceDiagram
+    participant X as Codex
+    participant S as Hosted MCP
+    participant D as Owner workspace
+    participant C as Claude Code
+    X->>S: Authorize with Codex loopback and PKCE
+    C->>S: Authorize with Claude Code loopback and PKCE
+    X->>S: Import approved note with current revision
+    S->>D: Save new revision
+    C->>S: Review career
+    S->>D: Read same owner and revision
+    S-->>C: Updated evidence
+    C->>C: Draft using active Claude Code model
+    C->>S: Submit cited draft
+    S->>D: Save draft with Claude Code attribution
+    X->>S: Prepare another resume
+    S-->>X: Matched evidence
+    X->>X: Draft using active Codex model
+    X->>S: Submit cited draft
+    S->>D: Save draft with Codex attribution
+```
+
+The default Codex callback is `http://127.0.0.1:19877/callback/{id}`. The ID is the URL-safe Base64 encoding of the first nine bytes of SHA-256 of the canonical MCP URL, as used by Codex dynamic registration. Claude Code uses `http://localhost:19878/callback`. Both use exact matching. Changing either port disables registrations using the old callback. See [client setup](ai-clients.md#codex-and-claude-code).
+
 ```mermaid
 sequenceDiagram
     participant C as MCP client

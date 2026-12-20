@@ -12,6 +12,45 @@ The model needs access to the files you provide in the chat. LinkedIn snapshots 
 
 ## Codex and Claude Code
 
+For one shared workspace, use the hosted configuration below. Neither client needs a local Python process or a Pursuit Kit model key. Sign up on the hosted site first, confirm the email, enroll an authenticator and save the profile. Enable career editing for connected apps if you want to compare or import notes. Keep the browser and coding client on the same machine for loopback authorization.
+
+### Hosted Codex
+
+Merge this entry into the Codex user configuration at `~/.codex/config.toml`. Replace YOUR-HOST with the canonical hostname. Use the exact path `/mcp` with no trailing slash.
+
+```toml
+[mcp_servers.pursuit-kit-hosted]
+url = "https://YOUR-HOST/mcp"
+scopes = ["resume", "offline_access"]
+startup_timeout_sec = 90
+
+[mcp_servers.pursuit-kit-hosted.oauth]
+callback_port = 19877
+```
+
+Run `codex mcp login pursuit-kit-hosted`. Complete browser authorization, then open a new Codex session and check `/mcp`. [Codex MCP configuration](https://developers.openai.com/codex/mcp) supports a per-server callback port. The server computes the exact Codex callback ID from its public MCP URL. Changing the hostname or path requires a new authorization. Run `codex mcp logout pursuit-kit-hosted` to clear local authorization.
+
+### Hosted Claude Code
+
+From the checkout where you want to use the tools, run the following once. The local scope controls where Claude Code saves the settings. The HTTP transport still uses the hosted workspace.
+
+```sh
+claude mcp add --scope local --transport http --callback-port 19878 pursuit-kit-hosted https://YOUR-HOST/mcp
+claude mcp get pursuit-kit-hosted
+```
+
+Start Claude Code in that checkout. Open `/mcp`, select `pursuit-kit-hosted` and authenticate. The [Claude Code callback](https://code.claude.com/docs/en/mcp#use-a-fixed-oauth-callback-port) uses localhost. Claude.ai has its own separate HTTPS callback.
+
+### Check both connections
+
+- Approve only a connection you initiated. Verify the client and port on the consent page. Authorize each client independently with the same Pursuit Kit account.
+- Ask each client to call `open_workspace` from `pursuit-kit-hosted`. Expect the same HTTPS workspace and distinct client labels. Check that both show seven tools.
+- Call `review_career` in both clients without making edits. The revision should agree when no one is editing. The active client writes each resume. The connector reports zero additional provider calls and does not measure the client's tokens or cost.
+- If the server rejects registration, check the ports, CLI version and canonical MCP URL. If a port is busy, release it or change both the client and server settings. For an expired request, restart authentication in the client. Disconnect individual clients from the workspace to revoke grants.
+- Local and hosted connections may coexist. Ask for the server by name to avoid mixing profiles.
+
+### Local stdio alternative
+
 Run from the repository root in a POSIX shell. These commands register local stdio servers. Use the command for the client you want. They grant the client access to the local library and allow writes. Review the scope before enabling them in other projects.
 
 ```sh
@@ -36,8 +75,6 @@ claude mcp get pursuit-kit
 Start a new session in the client and check `/mcp`. Ask it to call `open_workspace` without editing anything. Expect a loopback URL and the configured label. The label is descriptive, not verified identity. Use `codex mcp remove pursuit-kit` or `claude mcp remove --scope local pursuit-kit` to remove the corresponding registration.
 
 With `--start` the adapter starts the local server on first use if needed. If using multiple clients concurrently, first run `.venv/bin/python app.py` in a separate terminal so one client exiting will not stop the shared local server. Check what is listening on port 8765 before connecting. Avoid pointing at an unrelated service.
-
-**Hosted limitation.** The remote callback allowlist has no entries for Codex or Claude Code. Claude.ai uses a different callback from Claude Code. Adding the HTTP URL alone will not complete authorization for those CLIs. Do not reuse another client's callback. See [planned support](roadmap.md).
 
 ## OpenCode Desktop on this computer
 

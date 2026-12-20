@@ -119,4 +119,5 @@ For release checks, run [the tests](testing.md), confirm the signup screen loads
 | `PURSUIT_OWNER_ID`, `PURSUIT_OWNER_EMAIL` | Set both for private mode. The ID is a pre-existing UUID or the literal `signup` after installing the trigger. Leave both empty only for the paid pilot. |
 | `GOOGLE_LOGIN_ENABLED`, `RECOVERY_EMAIL_ENABLED` | Set to `true` only after provider and redirect configuration. |
 | `CLAUDE_REDIRECT_URI`, `CHATGPT_REDIRECT_URI`, `GEMINI_REDIRECT_URI`, `OPENCODE_REDIRECT_URI` | Distinct exact MCP callbacks. Gemini requires explicit configuration. OpenCode uses a loopback port. |
+| `CODEX_CALLBACK_PORT`, `CLAUDE_CODE_CALLBACK_PORT` | Defaults 19877 and 19878. Use different unprivileged ports for all three desktop callbacks, including OpenCode. |
 | `STRIPE_TEST_SECRET_KEY`, `STRIPE_TEST_PRICE_ID`, `STRIPE_TEST_WEBHOOK_SECRET` | Required for the paid test pilot. Never use live-mode keys. |

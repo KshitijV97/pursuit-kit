@@ -1,4 +1,6 @@
+from base64 import urlsafe_b64encode
 from dataclasses import dataclass
+from hashlib import sha256
 from os import environ
 import re
 from uuid import UUID
@@ -24,6 +26,19 @@ class Settings:
     owner_id: str = ""
     owner_email: str = ""
     google_login: bool = False
+    codex_callback_port: int = 19877
+    claude_code_callback_port: int = 19878
+
+    @property
+    def codex_redirect(self):
+        # Codex DCR binds the callback path to the exact resource URL.
+        resource = (self.origin + "/mcp").encode()
+        callback_id = urlsafe_b64encode(sha256(resource).digest()[:9]).decode()
+        return f"http://127.0.0.1:{self.codex_callback_port}/callback/{callback_id}"
+
+    @property
+    def claude_code_redirect(self):
+        return f"http://localhost:{self.claude_code_callback_port}/callback"
 
     @property
     def callbacks(self):
@@ -37,11 +52,15 @@ class Settings:
         if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}/callback", self.opencode_redirect) or not (
                 1024 <= urlsplit(self.opencode_redirect).port <= 65535):
             raise RuntimeError("Set OPENCODE_REDIRECT_URI to a loopback callback on an unprivileged port.")
-        entries = {self.claude_redirect: "Claude", self.chatgpt_redirect: "ChatGPT",
+        ports = (urlsplit(self.opencode_redirect).port, self.codex_callback_port, self.claude_code_callback_port)
+        if len(set(ports)) != 3 or any(not 1024 <= port <= 65535 for port in ports):
+            raise RuntimeError("Choose distinct unprivileged ports for OpenCode, Codex and Claude Code.")
+        entries = {self.codex_redirect: "Codex", self.claude_code_redirect: "Claude Code",
+                   self.claude_redirect: "Claude", self.chatgpt_redirect: "ChatGPT",
                    self.opencode_redirect: "OpenCode"}
         if self.gemini_redirect:
             entries[self.gemini_redirect] = "Gemini"
-        if len(entries) != 3 + bool(self.gemini_redirect):
+        if len(entries) != 5 + bool(self.gemini_redirect):
             raise RuntimeError("Each connector needs a distinct callback.")
         return entries
 
@@ -60,8 +79,16 @@ class Settings:
         missing = [key for key, value in values.items() if not value and not (owner and key.startswith("STRIPE_"))]
         if missing:
             raise RuntimeError("Set hosted configuration: " + ", ".join(missing))
+        def callback_port(key, default):
+            value = environ.get(key) or str(default)
+            if not re.fullmatch(r"[0-9]{1,5}", value):
+                raise RuntimeError(f"Set {key} to a numeric loopback port.")
+            return int(value)
+
         settings = cls(*(values[key] for key in keys),
                        owner_id=owner, owner_email=email,
+                       codex_callback_port=callback_port("CODEX_CALLBACK_PORT", cls.codex_callback_port),
+                       claude_code_callback_port=callback_port("CLAUDE_CODE_CALLBACK_PORT", cls.claude_code_callback_port),
                        google_login=environ.get("GOOGLE_LOGIN_ENABLED") == "true",
                        claude_redirect=environ.get("CLAUDE_REDIRECT_URI", "https://claude.ai/api/mcp/auth_callback"),
                        chatgpt_redirect=environ.get("CHATGPT_REDIRECT_URI") or cls.chatgpt_redirect,
