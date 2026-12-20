@@ -1,4 +1,4 @@
 -r requirements-mcp.txt
-PySide6-Essentials>=6.8,<7
+PySide6-Essentials>=6.12,<7
 keyring>=25,<27
 qrcode>=8,<9

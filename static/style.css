@@ -102,3 +102,89 @@ dialog::backdrop { background: #142b35a6; }
 .access :is(button, .button) { width: 100%; text-align: center; }
 .access button { margin: .85rem 0; }
 .access :is(button, .button):hover { background: #23686b; color: white; }
+
+/* Shared screen components. Printable documents have a separate stylesheet. */
+:root {
+  --ink: #142f29; --pine: #105540; --leaf: #d7f596; --line: #dbe3dd;
+  --paper: #fff; --wash: #f4f6f1; --quiet: #53665e;
+  --lift: 0 2px 4px #152b2204, 0 14px 36px -24px #152b2236;
+  color: var(--ink); background: var(--wash); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+body { min-height: 100vh; background: radial-gradient(ellipse at 80% 0%, #e4efdb, transparent 36rem); }
+a, summary { color: var(--pine); text-underline-offset: .22em; }
+.topbar, .banner { background: #ffffffeb; border-bottom: 1px solid var(--line); color: var(--ink); }
+.topbar .brand, .banner h1 { display: flex; gap: .66rem; align-items: center; color: var(--ink); font-size: 1.25rem; letter-spacing: -.025em; }
+.brand::before, .banner h1::before {
+  content: ""; width: 1.9rem; height: 1.9rem; border-radius: 10px;
+  background: linear-gradient(135deg, transparent 44%, var(--leaf) 45% 55%, transparent 56%) center/60% 60% no-repeat,
+    radial-gradient(circle at 70% 30%, var(--leaf) 0 11%, transparent 12%), var(--pine);
+}
+.banner-inner { padding-block: 1rem; }
+.banner p { display: none; }
+nav { gap: .25rem; }
+nav a, nav button { color: var(--pine); border: 0; border-radius: .7rem; padding: .6rem .8rem; text-decoration: none; font-weight: 600; font-size: .92rem; }
+nav a:hover, nav [aria-current], nav button { background: #edf3eb; }
+main { padding-top: clamp(1rem, 3vw, 2.4rem); overflow-wrap: anywhere; }
+h1, h2, h3 { letter-spacing: -.04em; line-height: 1.18; }
+h1 { font-size: clamp(2rem, 5vw, 2.85rem); margin: 0 0 .7rem; }
+h2 { margin-bottom: .6rem; }
+.panel, dialog, .shell.access, #studio { background: var(--paper); border: 1px solid var(--line); border-radius: 1.4rem; box-shadow: var(--lift); }
+.panel > :last-child { margin-bottom: 0; }
+input, textarea, select, #studio :is(input,textarea,select) {
+  border-radius: .72rem; border: 1px solid #bacbc1; padding: .72rem .85rem; background: #fbfcfa;
+  font-weight: 400; color: var(--ink); accent-color: var(--pine); min-width: 0;
+}
+:is(input, textarea, select):focus-visible { outline: 2px solid var(--pine); outline-offset: 1px; box-shadow: 0 0 0 5px #dceddb; background: white; }
+label { font-size: .94rem; margin-block: .85rem; }
+label :is(input,select,textarea) { font-size: 1rem; margin-top: .4rem; }
+button, .button, #studio button { background: var(--pine); border: 1px solid transparent; border-radius: .75rem; padding: .68rem 1.05rem; }
+.secondary, #studio .secondary, nav button { color: var(--pine); background: #ecf3ec; border-color: #d8e5da; }
+button:enabled:hover, .button:hover, #studio button:hover { background: #083d30; color: white; box-shadow: 0 4px 14px #104b3326; }
+dialog::backdrop { background: #102a2275; backdrop-filter: blur(5px); }
+.shell.access { width: min(29rem, 92%); margin: 7vh auto; border-top: 5px solid var(--pine); }
+.access h1 { font-size: 2rem; }
+.dashboard { display: grid; grid-template-columns: 1.75fr 1fr; gap: 1rem; }
+.dashboard .panel { margin: 0; min-width: 0; }
+.dashboard aside { background: #e6f3d4; }
+.badge, .kicker { font-size: .77rem; font-weight: 650; border-radius: 2rem; background: #e7f3df; padding: .32rem .65rem; }
+.shell form + form { margin-top: .65rem; }
+.shell:has(.welcome) > h1 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.welcome {
+  display: grid; grid-template-columns: 1.25fr 1fr; align-items: center; gap: 2rem;
+  margin-top: 3vh; background: #103b30; color: white; padding: clamp(1.5rem, 6vw, 4.5rem);
+  border-radius: 2rem; overflow: hidden;
+}
+.kicker { background: transparent; color: var(--leaf); padding: 0; text-transform: uppercase; letter-spacing: .14em; }
+.welcome h2 { font-size: clamp(2.4rem, 6vw, 4.3rem); line-height: 1; letter-spacing: -.038em; margin: 1.35rem 0; }
+.welcome p { color: #d4e5db; max-width: 38ch; line-height: 1.65; }
+.welcome .actions { margin-top: 1.8rem; }
+.welcome .button { background: var(--leaf); color: var(--ink); padding-inline: 1.4rem; }
+.welcome .secondary { color: white; background: transparent; border-color: #82a198; }
+.folio { position: relative; width: min(78%, 14rem); margin: 2rem auto; isolation: isolate; }
+.sheet, .folio::before, .folio::after { border-radius: 1rem; box-shadow: 0 15px 40px #00181040; }
+.folio::before, .folio::after { content: ""; position: absolute; inset: 0; background: #5da884; transform: rotate(-14deg); z-index: -2; }
+.folio::after { background: var(--leaf); transform: rotate(-5deg); z-index: -1; }
+.sheet { background: #fffef9; transform: rotate(6deg); color: var(--ink); padding: 2rem 1.5rem 3rem; }
+.sheet i { display: block; margin: .65rem 0; background: #dbe5de; height: .46rem; border-radius: .5rem; }
+.sheet i:nth-child(4), .sheet i:last-child { width: 63%; margin-bottom: 1.4rem; }
+.folio span { position: absolute; bottom: .2rem; right: -15%; color: var(--ink); background: var(--leaf); border: 3px solid #103b30; padding: .6rem 1rem; border-radius: 2rem; font-weight: 650; }
+@media (max-width: 46rem) {
+  .welcome, .dashboard { grid-template-columns: minmax(0, 1fr); }
+  .welcome { margin: 0; }
+  .folio { width: 10rem; margin: .5rem auto 1rem; }
+  .sheet { padding: 1rem 1rem 1.8rem; font-size: .8rem; }
+  .folio span { font-size: .8rem; }
+  nav a, nav button { padding: .47rem; }
+  .records li { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes arrive { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes unfold { from { transform: rotate(-11deg) translateY(28px); opacity: 0; } }
+  .panel, .access, dialog[open], .welcome, details[open] > :not(summary), #source-editor, .bullet-editor { animation: arrive .32s cubic-bezier(.2,.8,.2,1) backwards; }
+  .folio { animation: unfold .65s cubic-bezier(.16,1,.3,1) backwards; }
+  .folio span { animation: arrive .35s .35s backwards; }
+  button, .button, nav a, input, textarea, select, .sheet { transition: transform .2s, background-color .2s, box-shadow .2s; }
+  button:enabled:hover, .button:hover { transform: translateY(-2px); }
+  button:enabled:active, .button:active { transform: scale(.98); }
+  .folio:hover .sheet { transform: rotate(10deg) translateY(-6px); }
+}

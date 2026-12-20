@@ -3,11 +3,11 @@ from urllib.parse import quote
 
 import httpx
 import qrcode
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QEasingCurve, QPropertyAnimation
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QLabel, QLineEdit,
-    QPlainTextEdit, QVBoxLayout,
+    QPlainTextEdit, QVBoxLayout, QScrollArea, QWidget, QGraphicsOpacityEffect,
 )
 
 from desktop.account import AccountFlow, SetupError
@@ -34,20 +34,40 @@ class Panel(QDialog):
     def __init__(self, target, title, hint):
         super().__init__()
         self.setWindowTitle("Pursuit Kit · " + target.client)
-        self.setMinimumWidth(455)
+        self.setMinimumWidth(490)
         self.setStyleSheet("""
-            QDialog {background:#f3f7f6}
-            QLabel, QCheckBox {color:#19343a; font-size:14px}
-            QLabel#title {font-size:22px; font-weight:600}
-            QLineEdit, QPlainTextEdit, QComboBox {background:white; color:#102f36;
-                border:1px solid #a3bcb9; border-radius:6px; padding:6px; font-size:14px}
-            QPushButton {padding:7px 14px; color:#174843; background:#dfeae8; border-radius:6px}
-            QPushButton:default {color:white; background:#135d58}
+            QDialog, QScrollArea, QWidget#content { background: #fbfcfa; border: none; }
+            QLabel, QCheckBox { color: #314e44; font-size: 14px; }
+            QLabel#brand { background: #103b30; color: #d7f596; padding: 14px 18px;
+                border-radius: 12px; font-size: 15px; font-weight: 650; }
+            QLabel#origin { color: #52685f; font-size: 12px; }
+            QLabel#title { color: #142f29; font-size: 25px; font-weight: 700; padding-top: 6px; }
+            QLineEdit, QPlainTextEdit, QComboBox { background: white; color: #142f29;
+                border: 1px solid #bacbc1; border-radius: 9px; padding: 9px; font-size: 14px;
+                selection-background-color: #105540; selection-color: white; }
+            QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus { border: 2px solid #105540; padding: 8px; }
+            QLineEdit:disabled, QPlainTextEdit:disabled { background: #edf2ed; color: #53665e; }
+            QPushButton { padding: 10px 20px; font-size: 14px; font-weight: 600;
+                color: #105540; background: #e6efe7; border-radius: 10px; }
+            QPushButton:hover { background: #d7e7da; }
+            QPushButton:default { color: white; background: #105540; }
+            QPushButton:default:hover { background: #083d30; }
+            QPushButton:pressed { padding-top: 12px; padding-bottom: 8px; }
         """)
-        self.box = QVBoxLayout(self)
-        self.box.setContentsMargins(24, 22, 24, 22)
+        self.layout_box = QVBoxLayout(self)
+        self.layout_box.setContentsMargins(22, 18, 22, 18)
+        self.layout_box.setSpacing(16)
+        self.scroller = QScrollArea()
+        self.scroller.setWidgetResizable(True)
+        self.content = QWidget()
+        self.content.setObjectName("content")
+        self.box = QVBoxLayout(self.content)
+        self.box.setContentsMargins(4, 4, 4, 4)
         self.box.setSpacing(9)
-        self.note(target.client + "   /   " + target.origin)
+        self.scroller.setWidget(self.content)
+        self.layout_box.addWidget(self.scroller)
+        self.note("Pursuit Kit     /     " + target.client).setObjectName("brand")
+        self.note(target.origin).setObjectName("origin")
         self.note(title).setObjectName("title")
         self.note(hint)
         QTimer.singleShot(900_000, self, self.reject)
@@ -63,6 +83,7 @@ class Panel(QDialog):
     def field(self, label, value="", private=False):
         self.note(label)
         edit = QLineEdit()
+        edit.setAccessibleName(label)
         if private:
             edit.setEchoMode(QLineEdit.EchoMode.Password)
         edit.setText(value)
@@ -77,7 +98,22 @@ class Panel(QDialog):
         ok.setDefault(True)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        self.box.addWidget(buttons)
+        self.layout_box.addWidget(buttons)
+        # Keep the action row reachable even on small laptop displays.
+        self.ensurePolished()
+        height = self.box.totalHeightForWidth(464)
+        self.resize(520, min(max(320, height + 108), self.screen().availableGeometry().height() - 70))
+        self.style_hints = QApplication.styleHints()
+        if self.style_hints.accessibility().motionPreference() == Qt.MotionPreference.NoPreference:
+            effect = QGraphicsOpacityEffect(self.content)
+            self.content.setGraphicsEffect(effect)
+            fade = QPropertyAnimation(effect, b"opacity", self)
+            fade.setDuration(210)
+            fade.setStartValue(0.25)
+            fade.setEndValue(1.0)
+            fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+            fade.finished.connect(lambda: self.content.setGraphicsEffect(None))
+            fade.start()
         QTimer.singleShot(0, self, self.raise_)
         QTimer.singleShot(0, self, self.activateWindow)
         if not self.exec():
@@ -135,6 +171,8 @@ def profile(flow):
         ("portfolio", "Portfolio URL"), ("github", "GitHub URL"))}
     panel.note("Career notes · Markdown")
     notes = QPlainTextEdit()
+    notes.setAccessibleName("Career notes")
+    notes.setMinimumHeight(125)
     notes.setPlainText(form.values["career"])
     panel.box.addWidget(notes)
     opt = QCheckBox("Allow connected apps to read notes, import facts and save decisions")
@@ -155,11 +193,23 @@ def profile(flow):
 def run_steps(flow, vault):
     target = flow.target
     panel = Panel(target, "Connect your workspace",
-                  "Choose an action. Credentials stay outside chat. Resetting a password disconnects all clients.")
+                  "Choose how to continue. Your credentials stay outside chat.")
     choices = QComboBox()
     choices.addItems(["Create account", "Sign in", "Finish email confirmation", "Reset password",
                       "Finish password reset", "Disconnect this harness"])
+    choices.setAccessibleName("Account action")
     panel.box.addWidget(choices)
+    guide = panel.note("")
+    descriptions = [
+        "New here? Confirm your email, add an authenticator and set up your career profile.",
+        "Connect an existing account and keep your saved profile.",
+        "Resume signup with the latest confirmation link from your inbox.",
+        "Request a reset email. Changing your password disconnects all clients.",
+        "Continue with the reset link from your inbox and your authenticator.",
+        "Remove only this client’s saved access on this Mac.",
+    ]
+    choices.currentIndexChanged.connect(lambda index: guide.setText(descriptions[index]))
+    guide.setText(descriptions[0])
     panel.show_step("Continue")
     mode = choices.currentText()
     if mode == "Disconnect this harness":

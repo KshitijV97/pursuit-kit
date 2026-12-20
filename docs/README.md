@@ -1,5 +1,7 @@
 # Pursuit Kit documentation
 
+[Claude Code and OpenCode handoff, release checks and roadmap](handoff.md)
+
 Start with the outcome you want. The first four guides describe the current implementation. The roadmap describes proposed work.
 
 | Goal | Read |

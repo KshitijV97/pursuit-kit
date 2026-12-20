@@ -16,23 +16,24 @@ This flow still requires access to your inbox and authenticator. The private des
 
 ## Installation
 
-From a trusted local checkout, install the optional desktop dependencies. Set both public origins from your deployment. Do not put any credentials in these commands. The auth origin is the Supabase project URL used by the hosted service.
+The [installer](../scripts/install-harness.sh) is tracked under scripts and visible in VS Code. Run it from this repository on macOS. Use Python 3.12 and the optional Qt 6.12 dependencies. Skip environment creation if already set up.
 
 ```sh
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements-harness.txt
-SITE=https://YOUR-HOST
-AUTH=https://YOUR-PROJECT.supabase.co
-
-codex mcp add pursuit-kit-harness -- "$PWD/.venv/bin/python" "$PWD/harness_mcp.py" \
-  --client Codex --origin "$SITE" --auth "$AUTH"
-
-claude mcp add --scope local --transport stdio pursuit-kit-harness -- \
-  "$PWD/.venv/bin/python" "$PWD/harness_mcp.py" \
-  --client "Claude Code" --origin "$SITE" --auth "$AUTH"
+mkdir -p .pursuit-kit
+cp -n scripts/harness.env.example .pursuit-kit/harness.env
 ```
 
-Codex saves a user-level entry. Claude Code uses this checkout's local configuration. The harness relies on the default ports configured in [hosted client setup](ai-clients.md#codex-and-claude-code). If the operator changed a port, append `--port NUMBER` to the corresponding command. No local HTTP listener is needed. Trust the source code of the checkout and the Python environment before entering credentials. The program runs with your local user permissions.
+Edit the private copy. Set PURSUIT_ORIGIN to the HTTPS workspace origin and PURSUIT_AUTH to the matching Supabase project origin. Use plain values without quotes, credentials, paths or trailing slashes. Exporting these variables in the shell takes precedence over the file. Verify both destinations with the operator before signing in.
+
+```sh
+bash scripts/install-harness.sh
+```
+
+Pass `codex` or `claude` to register one client. Existing entries are preserved. If you move the checkout or change destinations, disconnect and remove the previous entry before reinstalling. The optional HARNESS_PYTHON override must be an absolute path to the prepared interpreter. Restart the client after installation.
+
+Codex saves a user-level entry. Claude Code uses this checkout's local configuration. The harness relies on the default ports configured in [hosted client setup](ai-clients.md#codex-and-claude-code). If the operator changed a port, register the entry manually with the matching `--port NUMBER` argument to harness_mcp.py. No local HTTP listener is needed. Trust the source code of the checkout and the Python environment before entering credentials. The program runs with your local user permissions.
 
 | Server | Storage | How it authenticates |
 | --- | --- | --- |

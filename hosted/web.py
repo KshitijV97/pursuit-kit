@@ -191,8 +191,22 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     async def home(request):
         owner = await subject(request, fail=False)
         if not owner:
-            return page("Pursuit Kit", '<p>Draft in your AI chat, review your evidence, and export your resume.</p>'
-                        '<p><a class="button" href="/sign-in">Sign in</a></p>')
+            signup = ('<a class="button secondary" href="/sign-up">Create account</a>'
+                      if config.owner_id == "signup" else "")
+            return page("Pursuit Kit", """
+                <section class="welcome">
+                  <div><span class="kicker">Career workspace</span>
+                    <h2>One career.<br>Many resumes.</h2>
+                    <p>Bring your notes, LinkedIn excerpts and past resumes together.
+                    Draft in your AI chat, then review the source behind each bullet.</p>
+                    <div class="actions"><a class="button" href="/sign-in">Sign in</a>""" + signup + """</div>
+                  </div>
+                  <div class="folio" aria-hidden="true">
+                    <div class="sheet"><b>Experience</b><i></i><i></i><i></i>
+                      <b>Projects</b><i></i><i></i></div>
+                    <span>✓ &nbsp; Source linked</span>
+                  </div>
+                </section>""")
         csrf = read_cookie(request)["csrf"]
         with sessions() as db:
             account = workspace(db, owner)
@@ -212,7 +226,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             items = db.scalars(select(Run).where(Run.owner == owner).limit(100)).all()
             # Only each owner's own resume metadata reaches this page.
             history = "".join(f'<li><a href="/runs/{item.id}">{escape(item.document["label"])}</a>'
-                              f' {"(Approved)" if item.document["approved"] else "(Draft)"}</li>'
+                              f' <span class="badge">{"Approved" if item.document["approved"] else "Draft"}</span></li>'
                               for item in reversed(items))
             paid = account.paid
             has_billing = bool(account.stripe_customer)
@@ -228,12 +242,16 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             for identifier, name in connector.connections(owner).items())
         return page("Your workspace", ('<p>Private workspace</p>' if config.owner_id else '<p>Stripe test mode. No real charges.</p>') + billing_forms
                     + ('<p>Paid test access is active.</p>' if paid and billing else '')
-                    + '<p><a href="/profile">Career profile</a></p>'
+                    + '<div class="dashboard"><section class="panel"><h2>Resume history</h2>'
+                    + '<ul class="records">' + (history or '<li>Draft a resume in your AI chat to see it here.</li>') + '</ul></section>'
+                    + '<aside class="panel"><h2>Career profile</h2><p>Update your notes and review conflicting sources.</p>'
+                    + '<a class="button" href="/profile">Career profile</a></aside></div>'
+                    + '<section class="panel"><h2>Connected apps</h2>'
                     + (f'<p>MCP connector URL <code>{escape(connector.resource)}</code></p>'
-                       + '<p>Available callbacks · ' + ", ".join(config.callbacks.values()) + '</p>'
+                       + '<details><summary>Available callbacks</summary><p>' + escape(", ".join(config.callbacks.values())) + '</p></details>'
                        + '<p>Your chat handles AI work. Enable career editing in Career profile to compare sources.</p>'
                        if paid else "") + connections
-                    + '<h2>Resume history</h2><ul>' + (history or '<li>No resumes yet.</li>') + '</ul>'
+                    + '</section>'
                     + '<p><a href="/account/data">Download workspace data</a></p>'
                     + form("/sign-out", csrf, "", "Sign out"))
 

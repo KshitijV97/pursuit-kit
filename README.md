@@ -1,5 +1,7 @@
 # Pursuit Kit
 
+[Claude Code and OpenCode handoff, release checks and roadmap](docs/handoff.md)
+
 Pursuit Kit turns your career notes and a job description into a tailored software engineering or AI platform engineering resume. Review each bullet beside its source, then export the same approved resume as a PDF or editable Word document.
 
 [Documentation index](docs/README.md) · [User guide](docs/user-guide.md) · [System diagrams](docs/system.md) · [Interface reference](docs/reference.md) · [Authentication backlog](docs/roadmap.md)
