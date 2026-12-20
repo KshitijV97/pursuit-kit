@@ -49,7 +49,7 @@ python3.12 -m venv .venv
 .venv/bin/python -m scripts.acceptance sanity
 ```
 
-See [testing](testing.md) and [deployment](run-hosted-pilot.md). Preserve the deployment branch while Render tracks it. Check GitHub merge strategy and ancestry before publishing future releases.
+See [testing](testing.md) and [deployment](run-hosted-pilot.md). Deploy from `main` after the required checks and merge. Verify the commit shown in Render against the GitHub revision and check the live service before retiring any former deployment branch.
 
 ## Next implementation work
 

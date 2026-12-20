@@ -8,3 +8,7 @@ __pycache__/
 test-results/
 /opencode.json
 /career-notes.md
+
+# Locally installed agent skills and their generated lockfile
+/.agents/skills/
+/skills-lock.json
