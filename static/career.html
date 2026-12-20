@@ -1,0 +1,35 @@
+<section id="studio" class="panel">
+  <div class="studio-head">
+    <div><span class="eyebrow">CAREER LIBRARY</span><h2>Bring your experience together</h2></div>
+    <button type="button" id="add-source" aria-expanded="false" aria-controls="source-editor">+ Add a source</button>
+  </div>
+  <p id="review-status" role="status">Checking saved sources…</p>
+  <form id="source-editor" hidden>
+    <div class="fields">
+      <label>Source<select name="kind"><option>Resume</option><option>LinkedIn</option><option>Note</option></select></label>
+      <label>Source label<input name="label" maxlength="100" placeholder="e.g. Platform resume" required></label>
+      <label>Match to<select name="group"></select></label>
+      <label id="source-file" hidden>Extract a document<input name="file" type="file" accept=".pdf,.docx,.txt,.md,.csv"></label>
+      <label id="saved-reference" hidden>Use a saved reference<select name="reference"><option value="">Select resume</option></select></label>
+    </div>
+    <div id="new-group" class="fields">
+      <label>Section<select name="category"><option>Work experience</option><option>Projects</option><option>Education</option><option>Skills</option><option>Hackathons</option><option>Certifications</option></select></label>
+      <label>Role or project<input name="heading" maxlength="250" placeholder="Engineer at Example, 2022–2024"></label>
+    </div>
+    <label>Role and dates from this source (if different)<input name="title" maxlength="250"></label>
+    <label>Excerpts for this role or project<textarea name="content" rows="5" placeholder="Paste one fact per line. Remove contact details and unrelated roles."></textarea></label>
+    <label>Compare one differently worded claim with<select name="compare"><option value="">Detect similar facts automatically</option></select></label>
+    <p class="muted">Comparison uses no AI tokens. Check numbers and wording before importing. Reusing a label for this role replaces its previous excerpts. LinkedIn imports are snapshots.</p>
+    <button>Compare sources</button>
+  </form>
+  <div id="review-list"></div>
+  <details><summary>Edit career facts</summary>
+    <p class="muted">Corrections apply to new drafts. Your original notes stay intact.</p>
+    <input type="search" id="find-note" aria-label="Search career facts" placeholder="Search by role, project or keyword">
+    <div id="editable"></div>
+  </details>
+  <details><summary id="decisions-label">Saved decisions</summary><div id="decisions"></div></details>
+  <details><summary id="sources-label">Imported sources</summary><div id="sources"></div></details>
+  <details><summary>Preview notes used for drafting</summary><pre id="profile-preview"></pre></details>
+</section>
+<script src="/career.js" defer></script>

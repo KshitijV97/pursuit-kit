@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: pursuit-kit-hosted
+    runtime: python
+    plan: free
+    buildCommand: python -m pip install -r requirements-hosted.txt
+    startCommand: uvicorn hosted.web:create_app --factory --host 0.0.0.0 --port $PORT --no-access-log
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.12
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: HOSTED_COOKIE_KEY
+        sync: false
+      - key: STRIPE_TEST_SECRET_KEY
+        sync: false
+      - key: STRIPE_TEST_PRICE_ID
+        sync: false
+      - key: STRIPE_TEST_WEBHOOK_SECRET
+        sync: false
+      - key: RECOVERY_EMAIL_ENABLED
+        value: "false"

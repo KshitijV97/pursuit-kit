@@ -1,5 +1,7 @@
 # Pursuit Kit agent instructions
 
+[Claude Code and OpenCode handoff, release checks and roadmap](docs/handoff.md)
+
 ## Pull requests
 
 Before opening a pull request or pushing a follow-up to one, inspect the complete change against the PR's actual base branch. Use `git diff --stat <base>...HEAD`, `git diff <base>...HEAD`, and the relevant commit log. Include all material changes on the branch, including deletions, review fixes, tests, documentation, and workflow changes.

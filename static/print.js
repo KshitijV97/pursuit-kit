@@ -4,9 +4,10 @@ const resume = document.getElementById("resume");
 const printButton = document.getElementById("print");
 const printStatus = document.getElementById("print-status");
 
-function paginate(source, compact) {
+function paginate(source, density = "") {
   resume.replaceChildren();
-  resume.classList.toggle("compact", compact);
+  resume.classList.toggle("compact", density === "compact");
+  resume.classList.toggle("spacious", density === "spacious");
   let sheet;
   let pages = 0;
   let section;
@@ -60,7 +61,9 @@ function paginate(source, compact) {
 }
 
 const source = resume.cloneNode(true);
-const pages = paginate(source, false) || paginate(source, true);
+let pages = paginate(source);
+if (pages === 2) pages = paginate(source, "spacious") || paginate(source);
+if (!pages) pages = paginate(source, "compact");
 if (pages) {
   printButton.disabled = false;
   printStatus.textContent = pages === 1 ? "1 page · US Letter" : "2 pages · US Letter";
@@ -69,5 +72,5 @@ if (pages) {
   resume.replaceChildren(...source.children);
   resume.classList.remove("compact");
   document.body.classList.add("over-page-limit");
-  printStatus.textContent = "This resume is longer than two pages. Generate a shorter draft before exporting.";
+  printStatus.textContent = "This resume is longer than two pages. Open an editable copy and shorten or remove a bullet before exporting.";
 }

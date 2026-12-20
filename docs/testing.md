@@ -14,6 +14,9 @@ The tests use synthetic profiles and job posts. They simulate OpenCode Go and ex
 | AC08 | Reuse relevant wording from approved History and owner-marked references. Reconstruct wrapped bullets, confirm their notes, retain verified bullets from a mixed response, and prevent approval or PDF export while proposals remain unresolved. |
 | AC09 | Preview quoted job requirements and direct, related, or missing evidence locally. Draft from the same match and link used notes to the relevant requirement. |
 | AC10 | Apply and retain requirement comments and actions, assemble Skills and Education directly from the career profile, and focus a plain-language error summary when drafting fails. |
+| AC11 | Edit, shorten, remove, restore, and repair individual bullets. Prevent stale revisions from overwriting or approving a draft, keep approved copies intact, and export the exact saved active wording. |
+| AC12 | Import an external draft without a provider key and export the approved Word version. |
+| AC13 | Compare sources, persist decisions, edit facts, refresh client evidence and block stale approvals until the original evidence is restored or the draft is updated. |
 
 Change the criteria intentionally when the product requirements change. Fix the implementation when it regresses. A skipped or unstarted criterion reports **Not run**.
 
@@ -32,6 +35,24 @@ python -m scripts.acceptance regression
 ```
 
 The regression command writes `test-results/acceptance.json` with one verdict per criterion. On Linux, use `python -m playwright install --with-deps chromium` if your machine needs browser libraries.
+
+## Hosted and MCP verification
+
+Install both sets of dependencies in the activated environment for full discovery. The hosted browser test uses Chromium and an in-process test server. Stdio tests launch the adapter in a separate process with temporary profile data.
+
+```sh
+python -m pip install -r requirements-test.txt -r requirements-hosted.txt
+python -m playwright install chromium
+python -m unittest tests.hosted.test_local_mcp -v
+python -m unittest tests.hosted.test_paid_workspace -v
+python -m unittest discover -s tests -t .
+```
+
+The local test exercises OpenCode, Codex and Claude Code labels, checks seven tools, reconciles an import, saves a draft and checks for zero provider calls. The hosted suite substitutes identity and billing calls. Use [deployment checks](reference.md#operations) for the real providers. For browser regressions, check a same-origin POST succeeds and cross-origin and null-origin submissions fail. Exercise email confirmation and private recovery with a second browser.
+
+## Desktop onboarding
+
+Run `python -m unittest tests.hosted.test_desktop` with the hosted dependencies to exercise signup, cross-client grants, factor checks, recovery, revocation and link validation using synthetic identities. To exercise the offscreen desktop UI install `requirements-harness.txt` too. Verify the real confirmation email, authenticator and Keychain grant privately on a Mac. Keep credentials and screenshots of QR codes out of issue reports.
 
 ## Required checks and ongoing regression
 

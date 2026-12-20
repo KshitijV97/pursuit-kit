@@ -1,0 +1,7 @@
+-r requirements-mcp.txt
+uvicorn==0.56.0
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.10
+PyJWT[crypto]==2.15.1
+python-multipart==0.0.34
+stripe==17.1.0
