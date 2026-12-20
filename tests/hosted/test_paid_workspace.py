@@ -137,6 +137,41 @@ class HostedAcceptance(unittest.TestCase):
             response = self.form("/sign-in", {"email": "other@example.test", "password": "test-password"}, client=client)
             self.assertEqual(response.status_code, 403)
 
+    def test_browser_activation(self):
+        from dataclasses import replace
+        from playwright.sync_api import sync_playwright
+
+        settings = replace(self.settings, owner_id=OWNER, owner_email="owner@example.test")
+        app = create_app(settings, self.sessions, self.identity)
+        with TestClient(app, base_url=ORIGIN) as client, sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page()
+
+            def serve(route):
+                # Preserve Chromium's actual form headers, including Origin.
+                request = route.request
+                response = client.request(request.method, request.url, headers=request.all_headers(),
+                                          content=request.post_data_buffer)
+                route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.content)
+
+            page.route("**/*", serve)
+            page.goto(ORIGIN + "/activate")
+            page.get_by_label("Email").fill(settings.owner_email)
+            with page.expect_response(ORIGIN + "/activate") as result:
+                page.get_by_text("Send setup link").click()
+            self.assertEqual(result.value.status, 200, page.locator("main").inner_text())
+            self.assertTrue(self.identity.calls[-1][1].startswith("/recover?"))
+            browser.close()
+
+    def test_recovery_rejects_foreign_and_null_origins(self):
+        html = self.client.get("/reset-password").text
+        csrf = re.search(r'name="csrf" type="hidden" value="([^"]+)"', html).group(1)
+        for origin in ("null", "https://other.example.test"):
+            response = self.client.post("/reset-password", headers={"Origin": origin},
+                                        data={"email": "owner@example.test", "csrf": csrf})
+            self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.identity.calls)
+
     def test_unconfirmed_owner_cannot_enroll(self):
         from dataclasses import replace
         identity = SupabaseIdentity(replace(self.settings, owner_id=OWNER, owner_email="owner@example.test"))

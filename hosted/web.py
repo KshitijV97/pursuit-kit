@@ -53,7 +53,8 @@ class SecurityHeaders:
             if message["type"] == "http.response.start":
                 message["headers"] = [*message.get("headers", []),
                                       (b"cache-control", b"no-store"),
-                                      (b"referrer-policy", b"no-referrer"),
+                                      # Keep Origin on same-site form POSTs without sharing URLs externally.
+                                      (b"referrer-policy", b"same-origin"),
                                       (b"x-content-type-options", b"nosniff"),
                                       (b"content-security-policy", self.policy)]
             await send(message)
