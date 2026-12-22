@@ -5,7 +5,7 @@ Use **pursuit-kit-harness** on a Mac with a graphical desktop. A local MCP proce
 ## First use
 
 1. Start a fresh Codex or Claude Code session after installation. Ask **“Use pursuit-kit-harness to start onboarding.”** Approve the tool launch if prompted.
-2. Check the client and destination printed at the top of the private window. Choose **Create account**. Use **Sign in** for an existing verified account. Enter the invited email and a new password of at least 12 characters only in the dialog.
+2. Check the client and destination printed at the top of the private window. Choose **Create account**. Use **Sign in** for an existing verified account. Enter your invited email and a new password of 12–1,024 characters only in the dialog. Confirm the password. If an error appears under a field, correct it there and continue.
 3. In your email app, copy the original link address from the confirmation email without opening it. Paste it into **Verify your inbox**. The dialog clears the clipboard if it still contains that link. A mail client that rewrites links may require you to retrieve the original Supabase link. Never paste the link, password, setup key or verification code into chat.
 4. Scan the QR code with your authenticator or enter the setup key manually. Enter the current six-digit code. For a returning account select the existing authenticator.
 5. Save your name, contact details and Markdown career notes. Check the permission to let connected apps read notes and excerpts, replace imports and save decisions if you want those capabilities. The choice applies across the workspace. A returning user can keep the existing profile and permissions.
@@ -48,6 +48,7 @@ Choose the harness by name when more than one is installed. Its authorization do
 | Situation | Action |
 | --- | --- |
 | Closed the dialog after signup | Select **Finish email confirmation**. Provide the same credentials and the original link. If already confirmed, choose **Sign in**. |
+| Password rejected | Choose a different password and update the confirmation in the same dialog. If you already verified a reset link and authenticator, you can retry while that session is valid. |
 | Forgotten password | Choose **Reset password**. Copy the latest reset link, verify your factor and sign in again after changing your password. Password recovery disconnects other grants. **Finish password reset** reuses a pending link. |
 | Expired or wrong code | Wait for the next six-digit code. Check your phone clock. A lost enrolled authenticator requires operator recovery. |
 | Dialog cancelled | Restart onboarding. Already confirmed email, enrolled factors and saved profile edits persist. No new grant is issued until approval. |

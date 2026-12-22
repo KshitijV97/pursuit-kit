@@ -1,6 +1,6 @@
 # Client-led account access
 
-**Status** · The [macOS harness](desktop-onboarding.md) implements private onboarding for Codex and Claude Code. The direct HTTP integration still uses browser consent. Other operating systems, OpenCode and web-chat onboarding remain future work.
+**Status** · [Hosted Codex OAuth](ai-clients.md#hosted-codex) supports private signup, email confirmation, MFA and consent during the first connection. The [macOS harness](desktop-onboarding.md) provides a browser-free option for Codex and Claude Code. Other clients still need separate live verification.
 
 ## Start signup and complete 2FA from the harness
 

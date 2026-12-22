@@ -12,7 +12,7 @@ The model needs access to the files you provide in the chat. LinkedIn snapshots 
 
 ## Codex and Claude Code
 
-For signup and 2FA on macOS without opening a website, use the [desktop harness](desktop-onboarding.md). The direct HTTP configuration below uses browser authorization. Neither client needs a local Python process or a Pursuit Kit model key. Sign up on the hosted site first, confirm the email, enroll an authenticator and save the profile. Enable career editing for connected apps if you want to compare or import notes. Keep the browser and coding client on the same machine for loopback authorization.
+For signup and 2FA on macOS without opening a website, use the [desktop harness](desktop-onboarding.md). The direct HTTP configuration below uses browser authorization. Neither client needs a local Python process or a Pursuit Kit model key. Keep the browser and coding client on the same machine for loopback authorization.
 
 ### Hosted Codex
 
@@ -28,7 +28,13 @@ startup_timeout_sec = 90
 callback_port = 19877
 ```
 
-Run `codex mcp login pursuit-kit-hosted`. Complete browser authorization, then open a new Codex session and check `/mcp`. [Codex MCP configuration](https://developers.openai.com/codex/mcp) supports a per-server callback port. The server computes the exact Codex callback ID from its public MCP URL. Changing the hostname or path requires a new authorization. Run `codex mcp logout pursuit-kit-hosted` to clear local authorization.
+1. Run `codex mcp login pursuit-kit-hosted`. Leave Codex running while the browser opens **Connect Codex**.
+2. Choose **Create your account** if invited to a workspace with private signup enabled. Enter the invited email and choose a password. Existing users can sign in directly.
+3. Open the latest confirmation link in the same browser profile. It takes you to authenticator setup without a second password prompt. If the link opened on a different device, use **Sign in here** in the original tab. Keep passwords, codes and links out of chat.
+4. Enroll or verify your authenticator. Check the client and return address and choose **Allow Codex** to send the result back to the waiting client. The connection request lasts ten minutes. If it expires or Codex stops waiting, run the login command again and use the account you already created.
+5. Check `/mcp` in a fresh Codex session and ask `pursuit-kit-hosted` to call `open_workspace`. Save your profile in the hosted workspace. Enable career editing there if you want connected apps to compare or import notes.
+
+[Codex MCP configuration](https://developers.openai.com/codex/mcp) supports a per-server callback port. The server computes the exact Codex callback ID from its public MCP URL. Changing the hostname or path requires a new authorization. Run `codex mcp logout pursuit-kit-hosted` to clear local authorization. The desktop harness has a separate grant.
 
 ### Hosted Claude Code
 

@@ -56,20 +56,7 @@ class FakeIdentity:
         return {}
 
 
-class HostedAcceptance(unittest.TestCase):
-    def setUp(self):
-        self.settings = Settings(ORIGIN, "sqlite://", "https://example.supabase.co", "test",
-                                 Fernet.generate_key().decode(), "sk_test_example", "price_example",
-                                 "whsec_example", recovery_email=True,
-                                 gemini_redirect="https://oauth-redirect.googleusercontent.com/r/example")
-        self.sessions = database(self.settings.db_url)
-        self.identity = FakeIdentity()
-        self.billing = StripeBilling(self.settings)
-        self.app = create_app(self.settings, self.sessions, self.identity, self.billing)
-        self.client = TestClient(self.app, base_url=ORIGIN, follow_redirects=False)
-        self.client.__enter__()
-        self.addCleanup(self.client.__exit__, None, None, None)
-
+class HostedClientMixin:
     def form(self, path, data, page=None, client=None):
         client = client or self.client
         html = page if page is not None else client.get(path).text
@@ -105,6 +92,21 @@ class HostedAcceptance(unittest.TestCase):
             "code_challenge": challenge, "code_challenge_method": "S256", "resource": ORIGIN + "/mcp", "state": "test-state"})
         self.assertEqual(response.status_code, 302, response.text)
         return client_id, urlsplit(response.headers["location"]).path + "?" + urlsplit(response.headers["location"]).query
+
+
+class HostedAcceptance(HostedClientMixin, unittest.TestCase):
+    def setUp(self):
+        self.settings = Settings(ORIGIN, "sqlite://", "https://example.supabase.co", "test",
+                                 Fernet.generate_key().decode(), "sk_test_example", "price_example",
+                                 "whsec_example", recovery_email=True,
+                                 gemini_redirect="https://oauth-redirect.googleusercontent.com/r/example")
+        self.sessions = database(self.settings.db_url)
+        self.identity = FakeIdentity()
+        self.billing = StripeBilling(self.settings)
+        self.app = create_app(self.settings, self.sessions, self.identity, self.billing)
+        self.client = TestClient(self.app, base_url=ORIGIN, follow_redirects=False)
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
 
     def send_event(self, identifier="evt_test", live=False, customer="cus_test"):
         raw = json.dumps({"id": identifier, "type": "invoice.paid", "object": "event", "livemode": live,
