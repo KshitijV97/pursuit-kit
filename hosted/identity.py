@@ -1,4 +1,7 @@
 """Supabase handles passwords, MFA secrets, challenges, and recovery emails."""
+import logging
+from secrets import token_hex
+
 import httpx
 import jwt
 from jwt import PyJWKClient
@@ -8,6 +11,36 @@ from hosted.passwords import REJECTIONS
 
 class IdentityError(ValueError):
     pass
+
+
+class AuthRequestError(IdentityError):
+    """Only fixed operation names and recognized codes may cross this boundary."""
+
+    def __init__(self, operation, status, code):
+        ref = token_hex(6)
+        logging.getLogger(__name__).warning("Auth failure operation=%s status=%s code=%s ref=%s",
+                                            operation, status, code, ref)
+        # Keep account existence and suspension details in operator logs only.
+        public_code = "invalid_credentials" if code in {"user_not_found", "user_banned"} else code
+        if status == 429 or code == "over_request_rate_limit":
+            message = "Too many requests. Wait a few minutes before trying again."
+        elif operation == "password_sign_in":
+            message = {
+                "invalid_credentials": "The email or password was not accepted. Check both and try again.",
+                "email_not_confirmed": "Confirm your email using the latest signup message, then sign in.",
+                "email_provider_disabled": "Email sign-in is disabled. Contact the workspace operator.",
+                "captcha_failed": "The sign-in service requires a CAPTCHA check. Contact the workspace operator.",
+            }.get(public_code, "The sign-in service could not process the request. Share the reference with the operator.")
+        else:
+            message = "Could not load your authenticator details. Sign in again or contact the workspace operator."
+        super().__init__(f"{message} Reference {ref} ({operation} / {status} / {public_code}).")
+
+
+AUTH_CODES = {
+    "invalid_credentials", "email_not_confirmed", "email_provider_disabled", "captcha_failed",
+    "over_request_rate_limit", "unexpected_failure", "request_timeout", "user_banned",
+    "bad_jwt", "session_not_found", "session_expired", "user_not_found", "provider_disabled",
+}
 
 
 class PasswordRejected(IdentityError):
@@ -23,20 +56,27 @@ class SupabaseIdentity:
         self.keys = PyJWKClient(self.base + "/.well-known/jwks.json", timeout=6)
 
     def call(self, method, path, data=None, token=None):
+        operation = {("POST", "/token?grant_type=password"): "password_sign_in",
+                     ("GET", "/user"): "factor_lookup"}.get((method, path))
         headers = {"apikey": self.settings.supabase_key}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:
             response = httpx.request(method, self.base + path, json=data, headers=headers, timeout=8)
         except httpx.RequestError as exc:
+            if operation:
+                raise AuthRequestError(operation, 0, "transport_error") from None
             raise IdentityError("The sign-in service is unavailable. Try again shortly.") from exc
         if response.is_error:
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = {}
+            code = (payload.get("error_code") or payload.get("code")) if isinstance(payload, dict) else None
+            if operation:
+                safe = code if isinstance(code, str) and code in AUTH_CODES else "unknown"
+                raise AuthRequestError(operation, response.status_code, safe)
             if data and "password" in data and (path.startswith("/signup?") or path == "/user"):
-                try:
-                    payload = response.json()
-                except ValueError:
-                    payload = {}
-                code = payload.get("error_code") if isinstance(payload, dict) else None
                 if isinstance(code, str) and code in REJECTIONS:
                     raise PasswordRejected(code)
             raise IdentityError("Supabase could not complete this sign-in step. Check your details or try again.")
