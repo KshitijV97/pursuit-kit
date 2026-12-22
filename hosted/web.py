@@ -30,7 +30,7 @@ from app import CAREER_TEMPLATE, PROFILE_FIELDS, ROOT, UserError, resume_html, r
 from hosted.billing import BillingError, StripeBilling
 from hosted.config import Settings
 from hosted.connector import WorkspaceOAuth, SCOPE, SCOPES
-from hosted.identity import IdentityError, PasswordRejected, SupabaseIdentity
+from hosted.identity import AuthRequestError, IdentityError, PasswordRejected, SupabaseIdentity
 from hosted.passwords import MAX_LENGTH, MIN_LENGTH, password_error
 from hosted.resumes import prepare, save_draft, update_draft, workspace
 from hosted.store import Account, Run, database, private_owner
@@ -264,35 +264,41 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                     + '<p><a href="/account/data">Download workspace data</a></p>'
                     + form("/sign-out", csrf, "", "Sign out"))
 
+    def sign_in_form(csrf, handle, email="", error=None):
+        client = pending_client(handle)
+        google = ('<a class="button secondary" href="/auth/google">Continue with Google</a>'
+                  '<p class="divider">or use email</p>' if config.google_login else "")
+        links = ""
+        if config.recovery_email:
+            links = '<p><a href="/reset-password">Forgot password?</a></p>'
+            if config.owner_id and config.owner_id != "signup":
+                links += '<p>First visit? <a href="/activate">Set up your password</a></p>'
+        if config.owner_id == "signup":
+            links += f'<p>First visit? <a href="/sign-up{connect_query(handle)}">Create your account</a></p>'
+        intro = '<p>Use the email reserved for your private workspace.</p>' if config.owner_id else ""
+        title = f"Connect {client}" if client else "Sign in"
+        notice = f'<p role="alert">{escape(str(error))}</p>' if error else ""
+        return page(title, intro + google + notice + form("/sign-in", csrf,
+            f'<label>Email<input type="email" name="email" value="{escape(email)}" required autocomplete="username"></label>'
+            '<label>Password<input type="password" name="password" required autocomplete="current-password"></label>',
+            "Sign in with email") + links, 400 if error else 200, compact=True)
+
     async def sign_in(request):
         state = read_cookie(request)
         if request.method == "GET":
             csrf = token_urlsafe(24)
             handle = request.query_params.get("connect", "")
-            client = pending_client(handle)
-            google = ('<a class="button secondary" href="/auth/google">Continue with Google</a>'
-                      '<p class="divider">or use email</p>' if config.google_login else "")
-            links = ""
-            if config.recovery_email:
-                links = '<p><a href="/reset-password">Forgot password?</a></p>'
-                if config.owner_id and config.owner_id != "signup":
-                    links += '<p>First visit? <a href="/activate">Set up your password</a></p>'
-            if config.owner_id == "signup":
-                links += f'<p>First visit? <a href="/sign-up{connect_query(handle)}">Create your account</a></p>'
-            intro = '<p>Use the email reserved for your private workspace.</p>' if config.owner_id else ""
-            title = f"Connect {client}" if client else "Sign in"
-            return write_cookie(access(title, intro + google + form("/sign-in", csrf,
-                '<label>Email<input type="email" name="email" required autocomplete="username"></label>'
-                '<label>Password<input type="password" name="password" required autocomplete="current-password"></label>',
-                "Sign in with email") + links),
-                {"csrf": csrf, "handle": handle})
+            return write_cookie(sign_in_form(csrf, handle), {"csrf": csrf, "handle": handle})
         data = await fields(request)
         password = data.get("password", "")
         text(password, 1024, "Password")
         email = text(data.get("email", ""), 254, "Email").lower()
         if config.owner_id and email != config.owner_email:
             raise HTTPException(403, "This workspace is private.")
-        token = await run_in_threadpool(identity.sign_in, email, password)
+        try:
+            token = await run_in_threadpool(identity.sign_in, email, password)
+        except AuthRequestError as exc:
+            return sign_in_form(state["csrf"], state.get("handle", ""), email, exc)
         checked_owner(await run_in_threadpool(identity.claims, token, False))
         return write_cookie(RedirectResponse("/authenticator", 303),
                             {"csrf": token_urlsafe(24), "stage": "challenge", "token": token,

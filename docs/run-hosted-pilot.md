@@ -37,6 +37,19 @@ Use a Render Free web service for the app and a Supabase Free project for Postgr
 
 Ask Claude to tailor a resume to a pasted job description. The connector fetches relevant evidence, accepts a cited draft and returns its review link. Complete edits and approval on the website. Approved resumes have **Print / Save PDF** and **Download Word (.docx)**. Customer data and the approved document exports are still available to the signed-in owner after paid access expires.
 
+## Diagnose a failed sign-in
+
+Record the time in UTC, the browser path without its query string, and the short reference on the error page. Search the hosted service logs for that reference. Keep access logs disabled. Never copy raw provider messages, cookies, email links, credentials or request bodies into an issue.
+
+The reference includes the operation, upstream status and a safe error category. Missing or suspended accounts share the public credentials category. Only operator logs distinguish those codes.
+
+| Operation | What happened | What to check |
+| --- | --- | --- |
+| `password_sign_in` | The password exchange failed before Pursuit Kit checked the account UUID or MFA. | Check the status and [Supabase Auth code](https://supabase.com/docs/guides/auth/debugging/error-codes). `invalid_credentials` cannot establish whether an account exists. `email_not_confirmed` requires email confirmation. |
+| `factor_lookup` | The service could not read the account's factors from Supabase. | Inspect the failed Auth user lookup. A password reset may be unrelated. |
+
+For status 429, pause retries. Status 0 means the HTTP client failed before receiving a response. For unknown codes or 5xx responses, match the time and operation in Supabase Auth logs. Check the configured project and publishable key pairing privately if the gateway rejects requests. A successful Codex OAuth discovery check alone cannot validate the upstream identity provider.
+
 ## Forgot-password email
 
 For an owner-only pilot, Supabase's default SMTP sends reset mail to project organization members. It currently limits sending to two messages per hour. Use the project owner's email as the pilot sign-in to test that route at no added charge. Add `https://<host>/reset-password/callback/*` to Supabase's redirect allowlist, then enable `RECOVERY_EMAIL_ENABLED=true` after checking delivery. Supabase sends the email directly. Render needs no mail account. The existing TOTP factor is still required. [Supabase email delivery limits](https://supabase.com/docs/guides/auth/auth-smtp)
