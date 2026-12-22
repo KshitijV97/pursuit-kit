@@ -16,7 +16,9 @@
 4. Review the drafting preview. A disputed heading can exclude a whole role. Changed evidence can reopen a saved answer. Reload before applying a change if someone edited the profile in another tab or client.
 5. For hosted chat access to all notes and excerpts, check the connected-app permission in **Career profile** and save. The separate resume permission lets connected clients retrieve matched evidence even with full career editing off. Disconnect a client to revoke its access.
 
-Example: your notes say you migrated three services and a resume says five. Ask the client to show the two quotes. If you owned three of the team's five migrations, save that distinction. If a newer snapshot says six, check the question again before reusing the result.
+Use **Courses** for training and **Certifications** for credentials. In combined skills notes, put a divider such as `**Certifications**` on its own line. Entries from LinkedIn Learning, Coursera and Udemy in the skills section become optional course evidence. They no longer take up either of the two automatically selected skill entries.
+
+If your notes say you migrated three services and a resume says five, ask the client to show the two quotes. If you owned three of the team's five migrations, save that distinction. If a newer snapshot says six, check the question again before reusing the result.
 
 ## Work in the client
 

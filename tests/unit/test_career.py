@@ -14,6 +14,12 @@ class CareerTests(unittest.TestCase):
         self.state = change(NOTES, self.state, dict(payload, revision=revision))
         return review(NOTES, self.state)
 
+    def test_imported_course_keeps_its_own_section(self):
+        view, _ = self.update(action="import", kind="Note", label="Training", category="Courses",
+                              heading="Online learning", content="Deployment Essentials")
+        _, combined = self.update(action="resolve", id=view["pending"][0]["id"], value="Deployment Essentials")
+        self.assertIn("# Courses\n## Online learning\n- Deployment Essentials", combined)
+
     def test_reconcile_and_reopen_only_changed_claims(self):
         source = dict(action="import", kind="Resume", label="CV", group=self.group)
         view, combined = self.update(**source, content="Reduced latency by 40%.")

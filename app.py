@@ -42,9 +42,10 @@ LIMIT = 6_000_000
 GO_API = "https://opencode.ai/inference/go"
 ENDPOINT = GO_API + "/openai/v1/chat/completions"
 USER_AGENT = "PursuitKit/1.0"
-SECTIONS = ("Experience", "Projects", "Hackathons", "Skills", "Education", "Certifications")
+SECTIONS = ("Experience", "Projects", "Hackathons", "Skills", "Education", "Certifications", "Courses")
 CORE_SECTIONS = {"Experience": 3, "Projects": 2, "Hackathons": 1}
-SECTION_BUDGET = {"Experience": 12, "Projects": 6, "Hackathons": 2, "Skills": 2, "Education": 2, "Certifications": 1}
+SECTION_BUDGET = {"Experience": 12, "Projects": 6, "Hackathons": 2, "Skills": 2, "Education": 2,
+                  "Certifications": 1, "Courses": 1}
 MAX_BULLETS = 24
 BULLETS_PER_GROUP = 4
 SOURCE_LINK = re.compile(r"(?<![\w/])(?:https?://|(?:www\.|github\.com/|gitlab\.com/))[^\s<>()]+", re.I)
@@ -52,7 +53,7 @@ PROJECT_METADATA = re.compile(r"^(resume title|github(?: repo(?:sitory)?)?|repo(
 PROJECT_SECTIONS = ("Projects", "Hackathons")
 REUSE_LIMIT = 6
 RESUME_MARKER = re.compile(r"^(?:[-*–]\s+|[•▪‣●■]\s*|\d+[.)]\s+)")
-RESUME_SECTION = re.compile(r"\b(?:experience|education|projects|skills|certifications|summary|hackathons)\b", re.I)
+RESUME_SECTION = re.compile(r"\b(?:experience|education|projects|skills|certifications|courses|summary|hackathons)\b", re.I)
 VAGUE_WORDING = re.compile(
     r"\b(?:responsible for|duties included|results[- ]driven|synerg(?:y|ies|istic)|"
     r"cutting[- ]edge|best[- ]in[- ]class|world[- ]class|draws on years|me|my|we|our)\b|(?<![/\w])i(?![/\w])", re.I
@@ -354,35 +355,55 @@ def fetch_job(url):
     raise UserError("The job link redirected too many times. Paste the description instead.")
 
 
+SKILL_CATEGORY = re.compile(r"\bskills?\b", re.I)
+COURSE_PROVIDER = re.compile(r"\b(?:linkedin\s+learning|coursera|udemy)\b", re.I)
+SKILL_DIVIDER = re.compile(r"\*\*((?:technical )?skills|certifications|courses):?\*\*:?", re.I)
+
+
 def evidence(career):
     records = []
     category = ""
-    heading = ""
+    heading = subsection = ""
     for line_number, source in enumerate(career.split("\n"), 1):
         line = source.strip()
         if line.startswith("# "):
             category = line[2:].strip()
-            heading = ""
+            heading = subsection = ""
         elif line.startswith("## "):
             heading = line[3:].strip()
+            subsection = ""
         elif line and not line.startswith("[") and not line.startswith("<!--"):
             value = line.removeprefix("- ").strip()
+            if SKILL_CATEGORY.search(category) and (divider := SKILL_DIVIDER.fullmatch(value)):
+                subsection = divider[1].lower()
+                continue
             if value and not re.fullmatch(r"(?:[^:\n]+:\s*)?\[[^\]]+\]", value):
                 identity = json.dumps([line_number, category, heading, value], ensure_ascii=False).encode()
                 source_id = "ev_" + sha256(identity).hexdigest()[:12]
                 records.append({"id": source_id, "line": line_number, "category": category,
                                 "heading": heading if not heading.startswith("[") else "", "evidence": value})
+                # Preserve source IDs and original headings when classifying mixed notes.
+                if subsection:
+                    records[-1]["subsection"] = subsection
     return records
 
 
 def section_for_source(record):
     category = record["category"].casefold()
+    if SKILL_CATEGORY.search(category):
+        group = record.get("subsection") or record["heading"]
+        if (COURSE_PROVIDER.search(group) or COURSE_PROVIDER.search(record.get("evidence", ""))
+                or re.search(r"\bcourses?\b", group, re.I)):
+            return "Courses"
+        if re.search(r"\bcertifications?\b", group, re.I):
+            return "Certifications"
     for pattern, section in (
         (r"\bhackathons?\b", "Hackathons"),
         (r"\bprojects?\b", "Projects"),
         (r"\b(?:experience|employment|work history|work|professional roles)\b", "Experience"),
         (r"\b(?:education|academic background)\b", "Education"),
         (r"\bskills?\b", "Skills"),
+        (r"\bcourses?\b", "Courses"),
         (r"\bcertifications?\b", "Certifications"),
     ):
         if re.search(pattern, category):

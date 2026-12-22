@@ -313,6 +313,25 @@ class JobLinkTests(unittest.TestCase):
 
 
 class ResumeAssemblyTests(unittest.TestCase):
+    def test_mixed_skills_and_courses_do_not_use_up_skill_slots(self):
+        records = evidence("# Skills and certifications\n- Deployment essentials — LinkedIn Learning\n"
+                           "- **Python** — built service tooling\n**Certifications**\n"
+                           "- Cloud Architect — Example Institute\n- Testing basics — Udemy\n"
+                           "## Technical skills\n- **Go** — built backend APIs")
+        self.assertEqual([app.section_for_source(row) for row in records],
+                         ["Courses", "Skills", "Certifications", "Courses", "Skills"])
+        self.assertEqual([row["source"]["line"] for row in app.profile_sections(records)], [3, 8])
+
+    def test_course_classification_respects_work_and_overrides_incorrect_draft_section(self):
+        course, certificate, work = evidence(
+            "# Skills\n## LinkedIn Learning\n- Running a continuous delivery pipeline\n"
+            "## Certifications\n- Cloud Developer — Example Institute\n"
+            "# Work experience\n## Engineer\n- Integrated LinkedIn Learning with employee accounts.")
+        self.assertEqual(app.section_for_source(certificate), "Certifications")
+        self.assertEqual(app.section_for_source(work), "Experience")
+        proposal = {**sourced(course, course["evidence"]), "section": "Skills"}
+        self.assertEqual(validate_draft({"bullets": [proposal]}, [course])[0]["section"], "Courses")
+
     def test_section_lookup_recognizes_career_headings_and_leaves_unknown_sections_for_the_model(self):
         cases = [("Professional experience", "Example", "Experience"),
                  ("Open-source projects", "Example", "Projects"),

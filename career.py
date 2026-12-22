@@ -157,7 +157,7 @@ def change(notes, state, payload):
                 raise ReviewError("Choose a current role or project.")
             title = clean(payload.get("heading"), 250)
             category = payload.get("category", "Work experience")
-            if category not in ("Work experience", "Projects", "Education", "Skills", "Hackathons", "Certifications"):
+            if category not in ("Work experience", "Projects", "Education", "Skills", "Hackathons", "Certifications", "Courses"):
                 raise ReviewError("Choose a valid career section.")
             group = {"id": digest([normalized(category), normalized(title)]), "category": category, "heading": title}
         raw = payload.get("content")

@@ -75,7 +75,7 @@ class DialogTest(TestCase):
                 return httpx.Response(303, headers={"location": HOST + "/sign-up/confirmed?code=test"})
             return original(url, **kwargs)
 
-        seen, masked, retries = [], [], []
+        seen, masked, retries, permission_help = [], [], [], []
         call = case.identity.call
 
         def reject_first_password(method, path, data=None, token=None):
@@ -111,7 +111,9 @@ class DialogTest(TestCase):
                 masked.append(inputs[0])
             if title == "Career profile":
                 inputs[0].setText("Example")
-                panel.findChildren(QCheckBox)[0].setChecked(True)
+                permission = panel.findChildren(QCheckBox)[0]
+                permission_help.extend([permission.toolTip(), permission.accessibleDescription()])
+                permission.setChecked(True)
             for index, field in enumerate(masked):
                 if isinstance(field, QLineEdit):
                     masked[index] = field.echoMode() == QLineEdit.EchoMode.Password
@@ -132,6 +134,8 @@ class DialogTest(TestCase):
             timer.stop()
             timeout.stop()
         self.assertEqual(masked, [True] * 4)
+        self.assertEqual(permission_help[0], permission_help[1])
+        self.assertIn("still receive selected evidence", permission_help[0])
         self.assertEqual(len(retries), 1)
         self.assertEqual(retries[0][0], EMAIL)
         self.assertIn("too weak", retries[0][1])
