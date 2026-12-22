@@ -3,9 +3,17 @@ import httpx
 import jwt
 from jwt import PyJWKClient
 
+from hosted.passwords import REJECTIONS
+
 
 class IdentityError(ValueError):
     pass
+
+
+class PasswordRejected(IdentityError):
+    def __init__(self, code):
+        super().__init__(REJECTIONS[code])
+        self.code = code
 
 
 class SupabaseIdentity:
@@ -23,6 +31,14 @@ class SupabaseIdentity:
         except httpx.RequestError as exc:
             raise IdentityError("The sign-in service is unavailable. Try again shortly.") from exc
         if response.is_error:
+            if data and "password" in data and (path.startswith("/signup?") or path == "/user"):
+                try:
+                    payload = response.json()
+                except ValueError:
+                    payload = {}
+                code = payload.get("error_code") if isinstance(payload, dict) else None
+                if isinstance(code, str) and code in REJECTIONS:
+                    raise PasswordRejected(code)
             raise IdentityError("Supabase could not complete this sign-in step. Check your details or try again.")
         return response.json() if response.content else {}
 

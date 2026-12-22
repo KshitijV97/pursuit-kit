@@ -30,7 +30,8 @@ from app import CAREER_TEMPLATE, PROFILE_FIELDS, ROOT, UserError, resume_html, r
 from hosted.billing import BillingError, StripeBilling
 from hosted.config import Settings
 from hosted.connector import WorkspaceOAuth, SCOPE, SCOPES
-from hosted.identity import IdentityError, SupabaseIdentity
+from hosted.identity import IdentityError, PasswordRejected, SupabaseIdentity
+from hosted.passwords import MAX_LENGTH, MIN_LENGTH, password_error
 from hosted.resumes import prepare, save_draft, update_draft, workspace
 from hosted.store import Account, Run, database, private_owner
 
@@ -185,8 +186,16 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             raise HTTPException(401, "Sign in with your authenticator to continue.")
         return None
 
-    def return_link(handle):
-        return "/connect/client?request=" + quote(handle) if handle and connector.pending(handle) else "/"
+    def pending_client(handle):
+        if not handle:
+            return None
+        client = connector.pending(handle) if len(handle) < 100 else None
+        if not client:
+            raise HTTPException(400, "This connection expired. Start again from your AI client.")
+        return client
+
+    def connect_query(handle):
+        return "?" + urlencode({"connect": handle}) if handle else ""
 
     async def home(request):
         owner = await subject(request, fail=False)
@@ -260,6 +269,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         if request.method == "GET":
             csrf = token_urlsafe(24)
             handle = request.query_params.get("connect", "")
+            client = pending_client(handle)
             google = ('<a class="button secondary" href="/auth/google">Continue with Google</a>'
                       '<p class="divider">or use email</p>' if config.google_login else "")
             links = ""
@@ -268,13 +278,14 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                 if config.owner_id and config.owner_id != "signup":
                     links += '<p>First visit? <a href="/activate">Set up your password</a></p>'
             if config.owner_id == "signup":
-                links += '<p>First visit? <a href="/sign-up">Create your account</a></p>'
+                links += f'<p>First visit? <a href="/sign-up{connect_query(handle)}">Create your account</a></p>'
             intro = '<p>Use the email reserved for your private workspace.</p>' if config.owner_id else ""
-            return write_cookie(access("Sign in", intro + google + form("/sign-in", csrf,
+            title = f"Connect {client}" if client else "Sign in"
+            return write_cookie(access(title, intro + google + form("/sign-in", csrf,
                 '<label>Email<input type="email" name="email" required autocomplete="username"></label>'
                 '<label>Password<input type="password" name="password" required autocomplete="current-password"></label>',
                 "Sign in with email") + links),
-                {"csrf": csrf, "handle": handle if len(handle) < 100 else ""})
+                {"csrf": csrf, "handle": handle})
         data = await fields(request)
         password = data.get("password", "")
         text(password, 1024, "Password")
@@ -291,6 +302,15 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         verifier = token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
         return verifier, {"code_challenge": challenge, "code_challenge_method": "s256"}
+
+    async def exchange_provider_code(code, verifier):
+        if not verifier or not code or len(code) > 2048:
+            raise IdentityError("Invalid callback")
+        result = await run_in_threadpool(identity.call, "POST", "/token?grant_type=pkce",
+                                         {"auth_code": code, "code_verifier": verifier})
+        if not isinstance(result, dict) or not result.get("access_token"):
+            raise IdentityError("Invalid callback")
+        return result["access_token"]
 
     async def google_login(request):
         if not config.google_login:
@@ -359,7 +379,12 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             with sessions() as db:
                 if not db.get(Account, owner):
                     raise
-        return write_cookie(RedirectResponse(return_link(state.get("handle")), 303),
+        handle = state.get("handle")
+        if handle and not connector.pending(handle):
+            response = access("Connection expired", "<p>You’re signed in. Restart the connection from your AI client.</p>")
+        else:
+            response = RedirectResponse("/connect/client?request=" + quote(handle) if handle else "/", 303)
+        return write_cookie(response,
                             {"csrf": token_urlsafe(24), "stage": "signed_in", "token": upgraded})
 
     async def sign_out(request):
@@ -374,35 +399,64 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         response.delete_cookie(cookie, secure=secure, httponly=True, samesite="lax", path="/")
         return response
 
+    def password_form(csrf, *, email=None, error=None, handle=""):
+        signup = email is not None
+        title = "Create your account" if signup else "Choose a new password"
+        hint = ("Use your invited email address." if signup else
+                "Sign in again after saving. Connected apps will be disconnected.")
+        inputs = (f'<label>Email<input type="email" name="email" autocomplete="username" '
+                  f'value="{escape(email)}" required></label>' if signup else "")
+        invalid = ' aria-invalid="true" aria-describedby="password-error"' if error else ""
+        inputs += (f'<label>{"Password" if signup else "New password"}'
+                   f'<input type="password" name="password" minlength="{MIN_LENGTH}" maxlength="{MAX_LENGTH}" '
+                   f'autocomplete="new-password" required{invalid}></label>')
+        if error:
+            inputs += f'<p id="password-error" role="alert">{escape(str(error))}</p>'
+        body = (f'<p>{hint} Use {MIN_LENGTH}–{MAX_LENGTH:,} characters.</p>'
+                + form("/sign-up" if signup else "/reset-password/finish", csrf, inputs,
+                       "Create account" if signup else "Save new password"))
+        if signup:
+            body += f'<a href="/sign-in{connect_query(handle)}">Already registered? Sign in</a>'
+        response = page(title, body, 400 if error else 200, compact=True)
+        if isinstance(error, PasswordRejected):
+            response.headers["Pursuit-Password-Error"] = error.code
+        return response
+
     async def sign_up(request):
         if config.owner_id != "signup":
             raise HTTPException(404)
         if request.method == "GET":
+            handle = request.query_params.get("connect", "")
+            pending_client(handle)
             csrf = token_urlsafe(24)
-            return write_cookie(access("Create your account",
-                '<p>Use your invited email address. Choose a password with at least 12 characters.</p>'
-                + form("/sign-up", csrf,
-                    '<label>Email<input type="email" name="email" autocomplete="username" required></label>'
-                    '<label>Password<input type="password" name="password" minlength="12" maxlength="1024" '
-                    'autocomplete="new-password" required></label>', "Create account")
-                + '<a href="/sign-in">Already registered? Sign in</a>'), {"csrf": csrf})
+            return write_cookie(password_form(csrf, email="", handle=handle), {"csrf": csrf, "handle": handle})
         data = await fields(request)
+        handle = read_cookie(request).get("handle", "")
+        client = pending_client(handle)
         email = text(data.get("email", ""), 254, "Email").lower()
         password = data.get("password", "")
-        if not isinstance(password, str) or not 12 <= len(password) <= 1024:
-            raise HTTPException(400, "Use a password of at least twelve characters.")
+        if error := password_error(password):
+            return password_form(data["csrf"], email=email, error=error, handle=handle)
+        verifier, params = pkce()
         if email == config.owner_email:
-            # Confirmation only. No email callback can establish a browser session.
-            _, params = pkce()
             target = quote(config.origin + "/sign-up/confirmed", safe="")
             try:
                 await run_in_threadpool(identity.call, "POST", "/signup?redirect_to=" + target,
                                         {"email": email, "password": password, **params})
+            except PasswordRejected as exc:
+                return password_form(data["csrf"], email=email, error=exc, handle=handle)
             except IdentityError:
                 return page("Signup unavailable",
                     '<p>Registration could not be completed. Check your password or try later. '
                     'If you already registered, sign in or reset your password.</p>'
-                    '<a href="/sign-up">Try again</a> · <a href="/sign-in">Sign in</a>', 400, compact=True)
+                    f'<a href="/sign-up{connect_query(handle)}">Try again</a> · '
+                    f'<a href="/sign-in{connect_query(handle)}">Sign in</a>', 400, compact=True)
+        if client:
+            return write_cookie(access("Confirm your email",
+                f'<p>Open the latest confirmation link in this browser to continue connecting {escape(client)}. '
+                'You’ll verify your authenticator and review access next.</p>'
+                f'<p>Confirmed on another device? <a href="/sign-in{connect_query(handle)}">Sign in here</a>.</p>'),
+                {"flow": "signup", "verifier": verifier, "handle": handle})
         return write_cookie(access("Confirm your email",
             '<p>Check your invited inbox for a confirmation link. Open it in any browser, then sign in '
             'with your password to set up your authenticator.</p><a href="/sign-in">Sign in</a>'), {})
@@ -410,7 +464,21 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     async def confirmed(request):
         if config.owner_id != "signup":
             raise HTTPException(404)
-        if not request.query_params.get("code"):
+        state = read_cookie(request)
+        code = request.query_params.get("code", "")
+        if state.get("flow") == "signup":
+            handle = state["handle"]
+            pending_client(handle)
+            try:
+                token = await exchange_provider_code(code, state.get("verifier"))
+                checked_owner(await run_in_threadpool(identity.claims, token, False))
+            except (IdentityError, KeyError):
+                return page("Check your confirmation link",
+                    '<p>Use the newest email in the browser that started signup.</p>'
+                    f'<a href="/sign-in{connect_query(handle)}">Already confirmed? Sign in</a>', 400, compact=True)
+            return write_cookie(RedirectResponse("/authenticator", 303),
+                {"csrf": token_urlsafe(24), "stage": "challenge", "token": token, "handle": handle})
+        if not code:
             return page("Check your confirmation link", '<a href="/sign-up">Return to signup</a>', 400, compact=True)
         return RedirectResponse("/sign-in", 303)
 
@@ -473,11 +541,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             except (InvalidToken, ValueError, KeyError):
                 state = {}
         try:
-            if (not state.get("verifier") or not code or len(code) > 2048
-                    or state.get("flow") != ("google" if google else "recovery")):
+            if state.get("flow") != ("google" if google else "recovery"):
                 raise IdentityError("Invalid callback")
-            token = (await run_in_threadpool(identity.call, "POST", "/token?grant_type=pkce",
-                     {"auth_code": code, "code_verifier": state["verifier"]}))["access_token"]
+            token = await exchange_provider_code(code, state.get("verifier"))
         except IdentityError:
             if google:
                 raise HTTPException(400, "Start Google sign-in again in this browser.") from None
@@ -496,16 +562,15 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         claims = await run_in_threadpool(identity.claims, state["token"])
         checked_owner(claims)
         if request.method == "GET":
-            return access("Choose a new password",
-                '<p>Use at least 12 characters. Sign in again after saving. Connected apps will be disconnected.</p>'
-                + form("/reset-password/finish", state["csrf"],
-                '<label>New password<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>',
-                "Save new password"))
+            return password_form(state["csrf"])
         data = await fields(request)
         password = data.get("password", "")
-        if not 12 <= len(password) <= 1024:
-            raise HTTPException(400, "Use a password of at least twelve characters.")
-        await run_in_threadpool(identity.call, "PUT", "/user", {"password": password}, state["token"])
+        if error := password_error(password):
+            return password_form(state["csrf"], error=error)
+        try:
+            await run_in_threadpool(identity.call, "PUT", "/user", {"password": password}, state["token"])
+        except PasswordRejected as exc:
+            return password_form(state["csrf"], error=exc)
         await run_in_threadpool(connector.disconnect, str(UUID(claims["sub"])))
         await run_in_threadpool(identity.call, "POST", "/logout?scope=global", None, state["token"])
         return write_cookie(RedirectResponse("/sign-in", 303), {})
@@ -583,7 +648,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         owner = await subject(request, fail=False)
         if request.method == "GET":
             handle = request.query_params.get("request", "")
-            client = connector.pending(handle) if handle and len(handle) < 100 else None
+            client = pending_client(handle)
             if not client:
                 raise HTTPException(400, "This connection expired. Start again from your AI client.")
             if not owner:

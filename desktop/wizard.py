@@ -10,8 +10,9 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QVBoxLayout, QScrollArea, QWidget, QGraphicsOpacityEffect,
 )
 
-from desktop.account import AccountFlow, SetupError
+from desktop.account import AccountFlow, CredentialsRejected, SetupError
 from desktop.vault import Vault
+from hosted.passwords import MAX_LENGTH, MIN_LENGTH, password_error
 
 
 class Cancelled(Exception):
@@ -36,22 +37,23 @@ class Panel(QDialog):
         self.setWindowTitle("Pursuit Kit · " + target.client)
         self.setMinimumWidth(490)
         self.setStyleSheet("""
-            QDialog, QScrollArea, QWidget#content { background: #fbfcfa; border: none; }
-            QLabel, QCheckBox { color: #314e44; font-size: 14px; }
-            QLabel#brand { background: #103b30; color: #d7f596; padding: 14px 18px;
+            QDialog, QScrollArea, QWidget#content { background: #f7f9fd; border: none; }
+            QLabel, QCheckBox { color: #334563; font-size: 14px; }
+            QLabel#brand { background: #14284e; color: #eef4ff; padding: 14px 18px;
                 border-radius: 12px; font-size: 15px; font-weight: 650; }
-            QLabel#origin { color: #52685f; font-size: 12px; }
-            QLabel#title { color: #142f29; font-size: 25px; font-weight: 700; padding-top: 6px; }
-            QLineEdit, QPlainTextEdit, QComboBox { background: white; color: #142f29;
-                border: 1px solid #bacbc1; border-radius: 9px; padding: 9px; font-size: 14px;
-                selection-background-color: #105540; selection-color: white; }
-            QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus { border: 2px solid #105540; padding: 8px; }
-            QLineEdit:disabled, QPlainTextEdit:disabled { background: #edf2ed; color: #53665e; }
+            QLabel#origin { color: #536481; font-size: 12px; }
+            QLabel#error { color: #ac2037; font-size: 13px; font-weight: 500; }
+            QLabel#title { color: #152747; font-size: 25px; font-weight: 700; padding-top: 6px; }
+            QLineEdit, QPlainTextEdit, QComboBox { background: white; color: #152747;
+                border: 1px solid #a7b6ce; border-radius: 9px; padding: 9px; font-size: 14px;
+                selection-background-color: #2152bf; selection-color: white; }
+            QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus { border: 2px solid #2152bf; padding: 8px; }
+            QLineEdit:disabled, QPlainTextEdit:disabled { background: #edf1f8; color: #50617c; }
             QPushButton { padding: 10px 20px; font-size: 14px; font-weight: 600;
-                color: #105540; background: #e6efe7; border-radius: 10px; }
-            QPushButton:hover { background: #d7e7da; }
-            QPushButton:default { color: white; background: #105540; }
-            QPushButton:default:hover { background: #083d30; }
+                color: #2152bf; background: #e4ecfc; border-radius: 10px; }
+            QPushButton:hover { background: #d6e2fa; }
+            QPushButton:default { color: white; background: #2152bf; }
+            QPushButton:default:hover { background: #183e95; }
             QPushButton:pressed { padding-top: 12px; padding-bottom: 8px; }
         """)
         self.layout_box = QVBoxLayout(self)
@@ -90,7 +92,7 @@ class Panel(QDialog):
         self.box.addWidget(edit)
         return edit
 
-    def show_step(self, action, cancel=True):
+    def show_step(self, action, cancel=True, *, extra_height=0):
         buttons = QDialogButtonBox()
         ok = buttons.addButton(action, QDialogButtonBox.ButtonRole.AcceptRole)
         if cancel:
@@ -101,7 +103,7 @@ class Panel(QDialog):
         self.layout_box.addWidget(buttons)
         # Keep the action row reachable even on small laptop displays.
         self.ensurePolished()
-        height = self.box.totalHeightForWidth(464)
+        height = self.box.totalHeightForWidth(464) + extra_height
         self.resize(520, min(max(320, height + 108), self.screen().availableGeometry().height() - 70))
         self.style_hints = QApplication.styleHints()
         if self.style_hints.accessibility().motionPreference() == Qt.MotionPreference.NoPreference:
@@ -118,6 +120,79 @@ class Panel(QDialog):
         QTimer.singleShot(0, self, self.activateWindow)
         if not self.exec():
             raise Cancelled
+
+
+class CredentialsPanel(Panel):
+    def __init__(self, target, mode):
+        new_password = mode in ("Create account", "Reset password", "Finish password reset")
+        hint = "Use your invited email address."
+        if new_password:
+            hint = f"Use your invited email and a password of {MIN_LENGTH}–{MAX_LENGTH:,} characters."
+        super().__init__(target, mode, hint)
+        self.errors = {}
+        self.address = self.input_field("Email")
+        self.password = self.input_field("New password" if new_password else "Password", private=True)
+        self.confirm = self.input_field("Confirm password", private=True) if new_password else None
+        self.box.addStretch()
+        self.submitted = False
+        for field in self.errors:
+            field.textChanged.connect(self.validate_fields)
+
+    def input_field(self, label, private=False):
+        field = self.field(label, private=private)
+        error = self.note("")
+        error.setObjectName("error")
+        error.hide()
+        self.errors[field] = error
+        return field
+
+    def show_error(self, field, message):
+        error = self.errors[field]
+        error.setText(message)
+        error.setVisible(bool(message))
+        field.setAccessibleDescription(message)
+
+    def validate_fields(self):
+        secret = self.password.text()
+        messages = {}
+        if self.submitted and not self.address.text().strip():
+            messages[self.address] = "Enter your email address."
+        if self.confirm is not None:
+            if secret or self.submitted:
+                messages[self.password] = password_error(secret)
+            if (self.confirm.text() or self.submitted) and self.confirm.text() != secret:
+                messages[self.confirm] = "Passwords do not match."
+        elif self.submitted and not secret:
+            messages[self.password] = "Enter your password."
+        for field in self.errors:
+            self.show_error(field, messages.get(field, ""))
+        return next((field for field, message in messages.items() if message), None)
+
+    def accept(self):
+        self.submitted = True
+        invalid = self.validate_fields()
+        if invalid is not None:
+            invalid.setFocus()
+            self.reveal_error(invalid)
+            return
+        super().accept()
+
+    def reveal_error(self, field):
+        # Wait for the layout to include newly shown messages before scrolling.
+        QTimer.singleShot(0, self, lambda: self.scroller.ensureWidgetVisible(self.errors[field]))
+
+    def submit_password(self, submit):
+        while True:
+            try:
+                submit(self.password.text())
+                return
+            except CredentialsRejected as error:
+                self.show_error(self.password, str(error))
+                self.password.setFocus()
+                self.password.selectAll()
+                self.reveal_error(self.password)
+                if not self.exec():
+                    raise Cancelled
 
 
 def verify_mail(flow, recovery=False):
@@ -218,26 +293,23 @@ def run_steps(flow, vault):
         vault.disconnect(flow.http)
         return "Disconnected"
     recovery = mode in ("Reset password", "Finish password reset")
-    panel = Panel(target, mode, "Use your invited address. New passwords require at least 12 characters.")
-    address = panel.field("Email")
-    password = panel.field("New password" if recovery else "Password", private=True)
-    repeated = panel.field("Confirm password", private=True) if mode == "Create account" or recovery else None
-    panel.show_step("Continue")
-    email, secret = address.text().strip(), password.text()
-    if not email or not secret or (repeated and (secret != repeated.text() or len(secret) < 12)):
-        raise SetupError("Check the address, password length and matching passwords.")
+    panel = CredentialsPanel(target, mode)
+    # Leave room for one inline message without moving the action row.
+    panel.show_step("Continue", extra_height=panel.fontMetrics().height() + panel.box.spacing())
     if mode == "Create account":
-        flow.signup(email, secret)
+        panel.submit_password(lambda secret: flow.signup(panel.address.text().strip(), secret))
+    email = panel.address.text().strip()
     if mode in ("Create account", "Finish email confirmation"):
         verify_mail(flow)
     if recovery:
+        panel.address.setReadOnly(True)
         if mode == "Reset password":
             flow.recover(email)
         verify_mail(flow, True)
         verify_factor(flow, email, True)
-        flow.reset(secret)
+        panel.submit_password(flow.reset)
         raise SetupError("Password updated. Choose Sign in with your new password and a fresh authenticator code.")
-    flow.sign_in(email, secret)
+    flow.sign_in(email, panel.password.text())
     verify_factor(flow, email)
     editing = profile(flow)
     consent = Panel(target, "Authorize " + target.client + "?",

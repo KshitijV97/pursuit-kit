@@ -9,10 +9,15 @@ from time import time
 from urllib.parse import parse_qs, urlsplit
 
 from hosted.config import Settings
+from hosted.passwords import REJECTIONS, password_error
 
 
 class SetupError(Exception):
     """Only fixed, user-facing messages may be passed to this exception."""
+
+
+class CredentialsRejected(SetupError):
+    """The user can correct the form without restarting onboarding."""
 
 
 def require(condition, message="Unexpected response from Pursuit Kit. Restart setup."):
@@ -107,9 +112,18 @@ class AccountFlow:
         return self.http.post(path, data={"csrf": form.values["csrf"], **values},
                               headers={"Origin": self.target.origin})
 
+    def post_password(self, path, password, **fields):
+        if error := password_error(password):
+            raise CredentialsRejected(error)
+        reply = self.post(path, self.form(path), password=password, **fields)
+        if reply.status_code == 400 and (message := REJECTIONS.get(reply.headers.get("Pursuit-Password-Error"))):
+            raise CredentialsRejected(message)
+        return reply
+
     def signup(self, email, password):
-        require(12 <= len(password) <= 1024, "Choose at least 12 characters.")
-        reply = self.post("/sign-up", self.form("/sign-up"), email=email, password=password)
+        reply = self.post_password("/sign-up", password, email=email)
+        if reply.status_code == 400:
+            raise CredentialsRejected("Could not register. Check your invited email or try a different password.")
         require(reply.status_code == 200, "Could not register. Check the invitation or try signing in.")
 
     def recover(self, email):
@@ -165,9 +179,7 @@ class AccountFlow:
         redirect(reply, "/reset-password/finish" if recovery else "/")
 
     def reset(self, password):
-        require(12 <= len(password) <= 1024, "Choose at least 12 characters.")
-        redirect(self.post("/reset-password/finish", self.form("/reset-password/finish"),
-                           password=password), "/sign-in")
+        redirect(self.post_password("/reset-password/finish", password), "/sign-in")
 
     def save_profile(self, form, fields, tools):
         require(fields.get("name", "").strip(), "Enter your name.")

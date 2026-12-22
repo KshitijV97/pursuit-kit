@@ -15,9 +15,10 @@ from mcp.client.stdio import stdio_client
 from sqlalchemy import text
 from starlette.testclient import TestClient
 
-from desktop.account import AccountFlow, SetupError, Target
+from desktop.account import AccountFlow, CredentialsRejected, SetupError, Target
 from desktop.bridge import Bridge
 from desktop.vault import Vault
+from hosted.identity import SupabaseIdentity
 from tests.hosted.test_paid_workspace import (
     FACTOR, OWNER, PROFILE, FakeIdentity, Fernet, Settings, create_app, database,
 )
@@ -59,6 +60,47 @@ class HarnessTest(unittest.TestCase):
         self.flow.sign_in(EMAIL, "test-password")
         form = self.flow.factors()
         self.flow.verify(form, FACTOR, "123456")
+
+    def test_password_length_boundaries(self):
+        for size in (11, 12, 1024, 1025):
+            with self.subTest(size=size):
+                password = "a" * size
+                if size in (12, 1024):
+                    self.flow.signup(EMAIL, password)
+                    continue
+                with patch.object(self.flow, "form") as form, self.assertRaises(CredentialsRejected):
+                    self.flow.signup(EMAIL, password)
+                form.assert_not_called()
+                reply = self.flow.post("/sign-up", self.flow.form("/sign-up"), email=EMAIL, password=password)
+                self.assertEqual(reply.status_code, 400)
+                self.assertIn('aria-describedby="password-error"', reply.text)
+                self.assertIn(f'value="{EMAIL}"', reply.text)
+                self.assertNotIn(password, reply.text)
+
+    def test_password_rejection_is_safe_and_retryable(self):
+        provider = SupabaseIdentity(self.settings)
+        def reject(code):
+            return httpx.Response(422, json={"error_code": code, "msg": "sensitive provider details"})
+
+        with patch.object(self.identity, "call", provider.call), patch(
+                "hosted.identity.httpx.request", return_value=reject("weak_password")):
+            with self.assertRaisesRegex(CredentialsRejected, "too weak"):
+                self.flow.signup(EMAIL, "test-password")
+            reply = self.flow.post("/sign-up", self.flow.form("/sign-up"), email=EMAIL, password="test-password")
+            self.assertIn("too weak", reply.text)
+            self.assertNotIn("sensitive provider details", reply.text)
+            self.assertNotIn("test-password", reply.text)
+
+        self.flow.recover(EMAIL)
+        from urllib.parse import parse_qs, urlsplit
+        callback = parse_qs(urlsplit(self.identity.calls[-1][1]).query)["redirect_to"][0]
+        self.mail(callback, True)
+        self.flow.verify(self.flow.factors(), FACTOR, "123456", True)
+        with patch.object(self.identity, "call", provider.call), patch(
+                "hosted.identity.httpx.request", return_value=reject("same_password")):
+            with self.assertRaisesRegex(CredentialsRejected, "different"):
+                self.flow.reset("test-password")
+        self.flow.reset("replacement-password")
 
     def test_signup_to_grant_and_shared_profile(self):
         self.flow.signup(EMAIL, "test-password")

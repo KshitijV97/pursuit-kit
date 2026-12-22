@@ -31,7 +31,8 @@ The operator sets `PUBLIC_URL`, or Render supplies `RENDER_EXTERNAL_URL`. [Rende
 
 | Starting action | Destination and return | Why |
 | --- | --- | --- |
-| Confirm email | Supabase verification endpoint → site `/sign-up/confirmed` → `/sign-in` | Confirm the address. No authenticated browser session is created by that route. |
+| Confirm standalone signup | Supabase verification endpoint → site `/sign-up/confirmed` → `/sign-in` | Confirm the address, then sign in. |
+| Sign up from Codex | `/authorize` → `/connect/client` → `/sign-in` → `/sign-up` → email → `/sign-up/confirmed` → `/authenticator` → consent → Codex | The initiating browser holds the signup PKCE verifier and pending request in an encrypted cookie. The email exchange starts an MFA challenge. Only verified users can approve the separate client grant. |
 | Recover password in private mode | Supabase verification → site `/reset-password/callback/{ticket}` → `/authenticator` → `/reset-password/finish` | Exchange the provider code, verify the factor and set a new password. |
 | Optional Google login | Site `/auth/google` → Supabase → Google → Supabase → site `/auth/google/callback` | Authenticate the account, then require MFA. Google must be configured separately. |
 | Connect a remote client | Site `/authorize` → `/connect/client` → sign-in if needed → consent → client's exact registered callback | Authorize that client to use MCP. |
