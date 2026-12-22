@@ -165,6 +165,45 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
             self.assertTrue(self.identity.calls[-1][1].startswith("/recover?"))
             browser.close()
 
+    def test_permission_help_does_not_change_consent(self):
+        from playwright.sync_api import sync_playwright
+
+        self.login()
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page(has_touch=True)
+            page.set_default_timeout(5000)
+
+            def serve(route):
+                request = route.request
+                response = self.client.request(request.method, request.url, content=request.post_data_buffer)
+                headers = dict(response.headers)
+                headers.pop("set-cookie", None)
+                route.fulfill(status=response.status_code, headers=headers, body=response.content)
+
+            page.route("**/*", serve)
+            page.goto(ORIGIN + "/profile#details")
+            checkbox = page.get_by_label("Allow connected apps")
+            tip = page.locator("#access-help")
+            self.assertFalse(tip.is_visible())
+            page.locator(".career-access label").hover()
+            self.assertTrue(tip.is_visible())
+            self.assertIn("still receive selected evidence", tip.inner_text())
+            page.keyboard.press("Escape")
+            self.assertFalse(tip.is_visible())
+            checkbox.focus()
+            self.assertTrue(tip.is_visible())
+            page.keyboard.press("Escape")
+            page.set_viewport_size({"width": 375, "height": 700})
+            page.get_by_role("button", name="Why allow this?").tap()
+            self.assertTrue(tip.is_visible())
+            bounds = tip.bounding_box()
+            self.assertGreaterEqual(bounds["x"], 0)
+            self.assertLessEqual(bounds["x"] + bounds["width"], 375)
+            self.assertFalse(checkbox.is_checked())
+            self.assertEqual(urlsplit(page.url).path, "/profile")
+            browser.close()
+
     def test_recovery_rejects_foreign_and_null_origins(self):
         html = self.client.get("/reset-password").text
         csrf = re.search(r'name="csrf" type="hidden" value="([^"]+)"', html).group(1)

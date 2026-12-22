@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QVBoxLayout, QScrollArea, QWidget, QGraphicsOpacityEffect,
 )
 
+from chat_tools import CAREER_ACCESS_HELP
 from desktop.account import AccountFlow, CredentialsRejected, SetupError
 from desktop.vault import Vault
 from hosted.passwords import MAX_LENGTH, MIN_LENGTH, password_error
@@ -251,6 +252,8 @@ def profile(flow):
     notes.setPlainText(form.values["career"])
     panel.box.addWidget(notes)
     opt = QCheckBox("Allow connected apps to read notes, import facts and save decisions")
+    opt.setToolTip(CAREER_ACCESS_HELP)
+    opt.setAccessibleDescription(CAREER_ACCESS_HELP)
     opt.setChecked(form.values.get("tools") == "yes")
     panel.box.addWidget(opt)
     skip = QCheckBox("Keep my current profile and permissions unchanged")

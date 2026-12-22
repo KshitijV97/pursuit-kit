@@ -1,5 +1,18 @@
 (() => {
   const el = id => document.getElementById(id);
+  const access = document.querySelector(".career-access");
+  if (access) {
+    const showHelp = () => access.classList.remove("dismissed");
+    access.addEventListener("pointerenter", showHelp);
+    access.addEventListener("focusin", showHelp);
+    access.querySelector("button").addEventListener("click", event => {
+      event.currentTarget.focus();
+      showHelp();
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") access.classList.add("dismissed");
+    });
+  }
   const form = el("source-editor");
   const fields = form.elements;
   const local = !!el("profile-form");

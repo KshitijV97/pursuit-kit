@@ -4,7 +4,7 @@ from hashlib import sha256
 from html import escape
 import base64
 import career
-from chat_tools import INSTRUCTIONS, preview, register_tools
+from chat_tools import CAREER_ACCESS_HELP, INSTRUCTIONS, preview, register_tools
 import json
 from secrets import compare_digest, token_urlsafe
 from time import time
@@ -607,8 +607,11 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         inputs += f'<label>Career notes (Markdown)<textarea name="career" rows="18">{escape(saved.get("career", CAREER_TEMPLATE))}</textarea></label>'
         enabled = " checked" if saved.get("allowCareerTools") else ""
         inputs += (f'<input type="hidden" name="version" value="{profile_version(saved)}">'
-                   f'<label><input type="checkbox" name="tools" value="yes"{enabled}> Allow connected apps '
-                   'to read career notes and source excerpts, import facts and save decisions</label>')
+                   '<div class="career-access">'
+                   f'<label><input type="checkbox" name="tools" value="yes" aria-describedby="access-help"{enabled}> '
+                   'Allow connected apps to read career notes and source excerpts, import facts and save decisions</label>'
+                   '<button type="button" class="secondary" aria-describedby="access-help">Why allow this?</button>'
+                   f'<span role="tooltip" id="access-help">{escape(CAREER_ACCESS_HELP)}</span></div>')
         panel = (ROOT / "static" / "career.html").read_text()
         return page("Career profile", panel + '<section class="panel" id="details"><h2>Resume details</h2>'
                     + form("/profile", csrf, inputs, "Save profile") + "</section>")
