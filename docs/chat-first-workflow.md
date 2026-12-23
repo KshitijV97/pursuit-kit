@@ -75,7 +75,7 @@ Open to the most relevant unfinished work. Keep a narrow navigation area for **C
 
 ## Integration checks
 
-The [current seven tools](reference.md#mcp-contract) handle source comparison, saved decisions, draft preparation, submission and workspace links. See [client setup](ai-clients.md) for the hosted callback allowlist, local stdio and file handoff. The following scenarios describe the target experience. In-chat approval, download issuance, automatic LinkedIn sync and extending [harness signup and MFA](desktop-onboarding.md) beyond macOS coding clients remain future work.
+The [hosted tools](reference.md#mcp-contract) handle source comparison, saved decisions, draft preparation, submission, review, revision-bound approval and exports. See [client setup](ai-clients.md) for the hosted callback allowlist, local stdio and file handoff. The following scenarios describe the target experience. Automatic LinkedIn sync and extending [harness signup and MFA](desktop-onboarding.md) beyond macOS coding clients remain future work.
 
 Use one shared set of Model Context Protocol (MCP) tools. Authorize each client separately against the same account and allow independent revocation. Scope every operation to the authenticated owner. Give the chat only the evidence needed for the active task. Keep contact fields out of writing requests and include them in the user's final preview and files. Repeated tool calls must not duplicate imports, approvals or edits.
 

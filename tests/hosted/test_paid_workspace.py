@@ -390,7 +390,7 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
                 self.assertEqual(self.client.post("/token", data=refresh).status_code, 400)
                 self.assertEqual(self.rpc(token, "tools/list", {}).status_code, 401)
                 token = rotated.json()["access_token"]
-                self.assertEqual(len(self.rpc(token, "tools/list", {}).json()["result"]["tools"]), 7)
+                self.assertEqual(len(self.rpc(token, "tools/list", {}).json()["result"]["tools"]), 11)
             clients[name] = (client_id, token)
 
         def call(name, tool, **args):
@@ -436,6 +436,126 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
         self.assertEqual(self.rpc(clients["Codex"][1], "tools/list", {}).status_code, 401)
         self.assertTrue(call("Claude Code", "review_career")["resolved"])
 
+    def test_pdf_pagination_and_escaped_text(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+        from hosted.exports import render_pdf
+
+        entries = [{"source": {"heading": "Engineering & Operations"}, "section": "Experience",
+                    "text": f"Entry {i} with <tags> & metrics for a developer platform."} for i in range(90)]
+        pages = PdfReader(BytesIO(render_pdf({"contact": PROFILE, "bullets": entries}))).pages
+        self.assertGreater(len(pages), 1)
+        content = "\n".join(page.extract_text() for page in pages)
+        self.assertEqual(content.count("<tags> & metrics"), len(entries))
+        self.assertIn("Entry 89", content)
+        self.assertIn("Engineering & Operations", content)
+
+    def test_codex_resume_lifecycle(self):
+        from io import BytesIO
+        from docx import Document
+        from pypdf import PdfReader
+
+        self.login()
+        with self.sessions.begin() as db:
+            account = db.get(Account, OWNER)
+            account.paid_until = int(time.time()) + 600
+            account.profile = {**PROFILE, "career": PROFILE["career"] + "\n# Skills\n- Testing with Python and pytest."}
+        verifier = "v" * 48
+        client_id, consent = self.authorization(verifier, self.settings.codex_redirect)
+        html = self.client.get(consent).text
+        self.assertIn('name="manage" value="yes"', html)
+        self.assertIn("approve drafts", html)
+        handle = parse_qs(urlsplit(consent).query)["request"][0]
+        response = self.form("/connect/client", {"request": handle, "allow": "yes", "manage": "yes"}, html)
+        code = parse_qs(urlsplit(response.headers["location"]).query)["code"][0]
+        grant = self.client.post("/token", data={"grant_type": "authorization_code", "client_id": client_id,
+            "code": code, "redirect_uri": self.settings.codex_redirect, "code_verifier": verifier}).json()
+        token = self.client.post("/token", data={"grant_type": "refresh_token", "client_id": client_id,
+            "refresh_token": grant["refresh_token"]}).json()["access_token"]
+
+        def call(name, error=False, **args):
+            result = self.rpc(token, "tools/call", {"name": name, "arguments": args}).json()["result"]
+            self.assertEqual(bool(result.get("isError")), error, result)
+            if not error:
+                return result.get("structuredContent") or json.loads(result["content"][0]["text"])
+
+        draft = call("submit_resume", job_description=JOB, role_label="Platform", bullets=OUTPUT["bullets"])
+        key = {"run_id": draft["run_id"]}
+        self.assertEqual(call("get_resume")["resumes"][0]["run_id"], key["run_id"])
+        current = call("get_resume", **key)
+        self.assertEqual(current["contact"]["name"], PROFILE["name"])
+        self.assertEqual(current["revision"], 0)
+        first, second = current["bullets"]
+        experience = next(b for b in (first, second) if b["section"] == "Experience")
+        skill = next(b for b in (first, second) if b["section"] == "Skills")
+        self.assertIn("scheduler", experience["evidence"])
+        call("export_resume", **key, revision=0, error=True)
+        call("approve_resume", **key, revision=0, confirm=False, error=True)
+        for edits in ([{"index": 5, "removed": True}], [{"index": 0, "removed": True}] * 2,
+                      [{"index": experience["index"], "text": "Built 12345 services."}]):
+            call("update_resume", **key, revision=0, edits=edits, error=True)
+        hide = {"index": skill["index"], "removed": True}
+        call("update_resume", **key, revision=0, edits=[hide])
+        wording = "Built a scheduler for 3 services using Python."
+        edit = {"index": experience["index"], "text": wording}
+        call("update_resume", **key, revision=0, edits=[edit], error=True)
+        revised = call("update_resume", **key, revision=1, edits=[edit])
+        self.assertTrue(next(b for b in revised["bullets"] if b["section"] == "Skills")["removed"])
+        call("approve_resume", **key, revision=1, confirm=True, error=True)
+        with self.sessions.begin() as db:
+            db.get(Account, OWNER).profile = {"career": ""}
+        call("approve_resume", **key, revision=2, confirm=True, error=True)
+        with self.sessions.begin() as db:
+            db.get(Account, OWNER).profile = PROFILE
+        approved = call("approve_resume", **key, revision=2, confirm=True)
+        self.assertTrue(approved["approved"])
+        self.assertEqual(approved["revision"], 3)
+        call("update_resume", **key, revision=3, edits=[edit], error=True)
+        call("export_resume", **key, revision=2, error=True)
+        call("export_resume", **key, revision=3, format="html", error=True)
+        anonymous = TestClient(self.app, base_url=ORIGIN)
+        self.addCleanup(anonymous.close)
+        for fmt in ("pdf", "docx"):
+            export = call("export_resume", **key, revision=3, format=fmt)
+            url = export["download_url"]
+            self.assertNotIn(token, url)
+            response = anonymous.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("no-store", response.headers["cache-control"])
+            self.assertIn("resume." + fmt, response.headers["content-disposition"])
+            body = BytesIO(response.content)
+            if fmt == "pdf":
+                content = PdfReader(body).pages[0].extract_text()
+            else:
+                content = "\n".join(p.text for p in Document(body).paragraphs)
+            self.assertIn(wording, content)
+            self.assertNotIn("pytest", content)
+            self.assertIn(PROFILE["name"], content)
+            self.assertEqual(anonymous.get(url[:-8] + "AAAAAAAA").status_code, 404)
+            with patch("hosted.exports.time", return_value=time.time() + 301):
+                self.assertEqual(anonymous.get(url).status_code, 404)
+        with self.sessions.begin() as db:
+            db.add(Account(id=OTHER))
+            db.get(Run, key["run_id"]).owner = OTHER
+        self.assertFalse(call("get_resume")["resumes"])
+        call("get_resume", **key, error=True)
+        call("export_resume", **key, revision=3, error=True)
+        self.assertEqual(anonymous.get(url).status_code, 404)
+        with self.sessions.begin() as db:
+            db.get(Run, key["run_id"]).owner = OWNER
+        self.assertEqual(anonymous.get(url).status_code, 200)
+        flagged = call("submit_resume", job_description=JOB, role_label="Flagged",
+                       bullets=[{**OUTPUT["bullets"][0], "text": "Built a scheduler for 888 services."}])
+        self.assertGreater(flagged["flagged"], 0)
+        flagged_key = {"run_id": flagged["run_id"]}
+        call("approve_resume", **flagged_key, revision=0, confirm=True, error=True)
+        clean = call("update_resume", **flagged_key, revision=0, discard_flagged=True)
+        self.assertFalse(clean["issues"])
+        self.assertFalse(clean["approved"])
+        self.form("/connect/disconnect", {"client": client_id}, self.client.get("/").text)
+        self.assertEqual(anonymous.get(url).status_code, 404)
+        self.assertEqual(self.rpc(token, "tools/list", {}).status_code, 401)
+
     def test_paid_claude_draft_exports_for_same_totp_account(self):
         self.login()
         self.assertEqual(self.form("/profile", PROFILE).status_code, 303)
@@ -478,7 +598,8 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
         self.assertEqual(self.rpc("owner-verified", "tools/list", {}).status_code, 401)
         listed = self.rpc(bearer, "tools/list", {}).json()["result"]["tools"]
         self.assertEqual({tool["name"] for tool in listed}, {"review_career", "import_career", "resolve_career", "compare_career",
-                                                            "prepare_resume", "submit_resume", "open_workspace"})
+                                                            "prepare_resume", "submit_resume", "open_workspace",
+                                                            "get_resume", "update_resume", "approve_resume", "export_resume"})
 
         def invoke(name, **args):
             result = self.rpc(bearer, "tools/call", {"name": name, "arguments": args}).json()["result"]
@@ -486,6 +607,7 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
                 result["structuredContent"] = json.loads(result["content"][0]["text"])
             return result
 
+        self.assertTrue(invoke("get_resume")["isError"])  # Original draft-only consent
         self.assertTrue(invoke("review_career")["isError"])
         html = self.client.get("/profile").text
         version = re.search(r'name="version" value="([^"]+)"', html).group(1)

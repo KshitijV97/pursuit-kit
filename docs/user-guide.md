@@ -36,7 +36,7 @@ The client provides inference. Zero Pursuit Kit model calls still allows the AI 
 
 ## Review and export
 
-Open the returned review link. Check every claim, its citation and the job fit. Save edits before approval. Correct unsupported wording or discard flagged proposals, then approve the current version. If the source changed, refresh the evidence and draft again as needed. Download Word or use Print / Save PDF and check pagination. Browser approval is still required. The seven MCP tools cannot approve or export a document.
+For a hosted resume, [review and edit directly in chat](ai-clients.md#review-a-hosted-resume-in-chat). You can also open the returned review link. Check every claim, its citation and the job fit. Save edits before approval. Correct unsupported wording or discard flagged proposals, then approve the current version. If the source changed, refresh the evidence and draft again as needed. Download Word or use Print / Save PDF and check pagination. Hosted users can request both files in chat after approval. The independent local workspace uses browser approval.
 
 ## If something goes wrong
 

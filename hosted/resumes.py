@@ -1,4 +1,5 @@
 """Evidence and revision operations shared by the hosted website and connected clients."""
+from time import time
 from uuid import uuid4
 
 import career
@@ -8,7 +9,7 @@ from sqlalchemy import select
 from app import (
     DraftEvidenceError, PROFILE_FIELDS, UserError, active_bullets, attach_project_details,
     check_current_evidence, complete_core_sections, display_job_brief, draft_eligible, editor_wording,
-    evidence, model_evidence, profile_sections, section_for_source, text, validate_draft,
+    evidence, model_evidence, ordered_resume_bullets, profile_sections, section_for_source, text, validate_draft,
 )
 from job_match import match_job
 from hosted.store import Account, Run
@@ -60,14 +61,15 @@ def save_draft(sessions, owner, job, label, bullets, compute=None):
             separator = " · " if row["section"] == "Skills" else ", "
             row["text"] = row["text"].replace(" — ", separator)
         identifier = uuid4().hex
-        run = {"id": identifier, "revision": 0, "contact": {key: profile.get(key, "") for key in PROFILE_FIELDS},
+        run = {"id": identifier, "created_at": int(time()), "revision": 0,
+               "contact": {key: profile.get(key, "") for key in PROFILE_FIELDS},
                "label": text(label, 120, "Role label") or "Resume draft", "approved": False,
                "bullets": attach_project_details(rows, ranked), "issues": issues, "compute": compute or {}}
         session.add(Run(id=identifier, owner=owner, document=run))
         return run
 
 
-def update_draft(sessions, owner, run_id, revision, edits, removed, discard, approve):
+def update_draft(sessions, owner, run_id, revision, edits, discard, approve):
     with sessions.begin() as session:
         profile = workspace(session, owner, paid=True, locked=True).profile
         row = session.scalar(select(Run).where(Run.id == run_id, Run.owner == owner).with_for_update())
@@ -82,16 +84,55 @@ def update_draft(sessions, owner, run_id, revision, edits, removed, discard, app
             check_current_evidence(run, career.review(profile.get("career", ""), profile.get("review", {}))[1])
             row.document = {**run, "approved": True, "revision": run["revision"] + 1}
             return row.document
-        revised = []
-        for index, bullet in enumerate(run["bullets"]):
-            item = dict(bullet)
-            if index in removed:
+        if not edits and not (discard and run["issues"]):
+            raise UserError("Provide bullet edits or explicitly discard flagged proposals.")
+        revised = [dict(b) for b in run["bullets"]]
+        seen = set()
+        for edit in edits:
+            index = edit["index"]
+            if index in seen or not 0 <= index < len(revised):
+                raise UserError("Choose each bullet index once from the reviewed version.")
+            seen.add(index)
+            if "text" not in edit and "removed" not in edit:
+                raise UserError("Supply replacement text or a removal choice.")
+            item = revised[index]
+            if edit.get("removed") is True:
                 item["removed"] = True
-            else:
+            elif edit.get("removed") is False:
                 item.pop("removed", None)
-                if index in edits and edits[index] != bullet["text"]:
-                    item["text"] = editor_wording(edits[index], bullet["source"])
-            revised.append(item)
+            if "text" in edit and edit["text"] != item["text"]:
+                item["text"] = editor_wording(edit["text"], item["source"])
         row.document = {**run, "bullets": revised, "issues": [] if discard else run["issues"],
                         "revision": run["revision"] + 1}
         return row.document
+
+
+def resume_view(run):
+    """Indices address stored bullets even when print order differs or a bullet is hidden."""
+    bullets = [{**b, "index": i} for i, b in enumerate(run["bullets"])]
+    return {"run_id": run["id"], "label": run["label"], "revision": run["revision"],
+            "approved": run["approved"], "contact": run["contact"], "issues": run["issues"],
+            "bullets": [{"index": b["index"], "section": b["section"], "heading": b["source"]["heading"],
+                         "title": b.get("display_title"), "links": b.get("project_links", []),
+                         "text": b["text"], "removed": b.get("removed", False),
+                         "evidence_id": b["source"]["id"], "evidence": b["source"]["evidence"]}
+                        for b in ordered_resume_bullets(bullets)]}
+
+
+def review_saved(sessions, owner, run_id, offset):
+    with sessions() as db:
+        workspace(db, owner, paid=True)
+        query = select(Run).where(Run.owner == owner)
+        if run_id:
+            row = db.scalar(query.where(Run.id == run_id))
+            if not row:
+                raise UserError("Resume not found.")
+            return resume_view(row.document)
+        doc = Run.document
+        rows = db.execute(query.with_only_columns(
+            Run.id, doc["label"].as_string(), doc["revision"].as_integer(), doc["approved"].as_boolean(),
+            doc["created_at"].as_integer()).order_by(doc["created_at"].as_integer().desc().nulls_last(),
+                                                    Run.id).offset(offset).limit(21)).all()
+        return {"resumes": [{"run_id": i, "label": label, "revision": rev, "approved": approved,
+                             "created_at": created} for i, label, rev, approved, created in rows[:20]],
+                "next_offset": offset + 20 if len(rows) > 20 else None}

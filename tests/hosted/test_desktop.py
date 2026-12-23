@@ -158,6 +158,10 @@ class HarnessTest(unittest.TestCase):
         with patch.object(bridge, "access", return_value=grant["access"]), patch(
                 "desktop.bridge.httpx.AsyncClient", side_effect=make_http):
             response = asyncio.run(bridge.forward("open_workspace", {}))
+            history = asyncio.run(bridge.forward("get_resume", {}))
+        self.assertFalse(history.isError)
+        listing = history.structuredContent or json.loads(history.content[0].text)
+        self.assertEqual(listing["resumes"], [])
         self.assertFalse(response.isError)
         data = response.structuredContent or json.loads(response.content[0].text)
         self.assertEqual(data["workspace_url"], HOST + "/")
@@ -208,7 +212,7 @@ class StdioHarness(unittest.IsolatedAsyncioTestCase):
             async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
                 await session.initialize()
                 tools = {t.name: t for t in (await session.list_tools()).tools}
-                self.assertEqual(len(tools), 9)
+                self.assertEqual(len(tools), 13)
                 self.assertIn("submit_resume", tools)
                 for name in ("start_onboarding", "onboarding_status"):
                     self.assertFalse(tools[name].inputSchema["additionalProperties"])

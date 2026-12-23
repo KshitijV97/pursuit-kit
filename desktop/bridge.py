@@ -13,12 +13,12 @@ from mcp.server import Server
 from mcp.server.fastmcp import FastMCP
 from mcp.server.stdio import stdio_server
 
-from chat_tools import INSTRUCTIONS, register_tools
+from chat_tools import INSTRUCTIONS, register_resume_tools, register_tools
 from desktop.account import Target, SetupError
 from desktop.vault import Vault
 
 GUIDANCE = """When the user asks to connect or register, call start_onboarding once.
-Never ask for or transmit passwords, links, QR keys or verification codes through chat.
+Never ask for or transmit passwords, authentication links, QR keys or verification codes through chat.
 Tell the user to finish the private dialog and call onboarding_status when ready.
 Only use the hosted workspace through this harness. Do not fall back to local files."""
 
@@ -63,6 +63,7 @@ class Bridge:
         # Reuse only the tool schemas. Execution always goes to the authenticated host.
         schemas = FastMCP("Pursuit Kit")
         register_tools(schemas, None, None, None, None, None)
+        register_resume_tools(schemas, None, None, None, None)
         remote = {tool.name: tool for tool in await schemas.list_tools()}
 
         @server.list_tools()

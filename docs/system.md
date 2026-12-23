@@ -36,7 +36,7 @@ The operator sets `PUBLIC_URL`, or Render supplies `RENDER_EXTERNAL_URL`. [Rende
 | Recover password in private mode | Supabase verification → site `/reset-password/callback/{ticket}` → `/authenticator` → `/reset-password/finish` | Exchange the provider code, verify the factor and set a new password. |
 | Optional Google login | Site `/auth/google` → Supabase → Google → Supabase → site `/auth/google/callback` | Authenticate the account, then require MFA. Google must be configured separately. |
 | Connect a remote client | Site `/authorize` → `/connect/client` → sign-in if needed → consent → client's exact registered callback | Authorize that client to use MCP. |
-| Review a draft | Hosted `/runs/{id}` or local `/#history` | Review and approve in the browser. |
+| Review a draft | Hosted `/runs/{id}` or local `/#history` | Use the browser or review and approve hosted drafts in chat. |
 
 For a custom domain, configure DNS and TLS on the host, set the canonical HTTPS origin without a trailing slash, update Supabase Site URL and allowed redirects, Google settings if enabled, and the MCP URL for each client. Restart, verify discovery and reconnect. Client return URLs remain controlled by the clients. Never redirect to an arbitrary URL supplied by a tool.
 
@@ -225,9 +225,14 @@ sequenceDiagram
     M->>E: Recompute evidence and validate citations
     M->>W: Persist unapproved draft and flags
     M-->>C: Preview, issues, compute label and review URL
-    U->>W: Inspect, edit and approve saved revision
-    W->>E: Recheck evidence before approval
-    W-->>U: Word download or printable HTML
+    C->>M: get_resume, update_resume
+    C-->>U: Show revised content and issues
+    U->>C: Confirm this revision
+    C->>M: approve_resume
+    M->>E: Recheck revision and evidence
+    M->>W: Freeze approved snapshot
+    C->>M: export_resume for PDF or Word
+    M-->>C: Temporary download URL
 ```
 
 A stale revision requires a fresh read. Unresolved claims stay out of the drafting preview. A changed source can invalidate a decision. Even a saved draft can fail approval after evidence changes. See [local generation](architecture.md) for feedback, safe-list reuse, profile-supplied sections and document layout.
