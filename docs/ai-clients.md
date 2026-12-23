@@ -8,7 +8,19 @@ The active chat model compares your evidence and writes the resume. Pursuit Kit 
 
 > Use my reviewed evidence to tailor a resume for the following posting. Write it in this chat, save a cited draft through Pursuit Kit, then show the saved bullets, any flagged claims and the review link.
 
-The model needs access to the files you provide in the chat. LinkedIn snapshots are manual. Use the returned link to approve the draft and export Word or print to PDF. The local website's separate Generate button uses the site's configured provider.
+The model needs access to the files you provide in the chat. LinkedIn snapshots are manual. Hosted connections can continue in chat. Local-only users can open the review link for approval and exports. The local website's separate Generate button uses the site's configured provider.
+
+## Review a hosted resume in chat
+
+After upgrading, reconnect once to authorize access to saved resumes, including contact details, editing, approval and downloads. For native Codex, run `codex mcp login pursuit-kit-hosted` and open a fresh session. For the updated desktop harness, sign in again through its private dialog. Existing grants retain their original permissions until you reconnect.
+
+> Show my saved resumes. Open the Developer Platform draft and show me the text, cited evidence and any flags.
+
+> Shorten the first experience bullet, hide the last project and show me the updated resume.
+
+> I approve the revision you just showed me. Give me PDF and Word downloads.
+
+Approval is final for that revision. If the draft changes, review the new version before approving. Each download link opens the file directly. Anyone with the link can use it for up to five minutes. Keep it private. Request another link in chat if it expires or the connection refreshes.
 
 ## Codex and Claude Code
 
@@ -50,7 +62,7 @@ Start Claude Code in that checkout. Open `/mcp`, select `pursuit-kit-hosted` and
 ### Check both connections
 
 - Approve only a connection you initiated. Verify the client and port on the consent page. Authorize each client independently with the same Pursuit Kit account.
-- Ask each client to call `open_workspace` from `pursuit-kit-hosted`. Expect the same HTTPS workspace and distinct client labels. Check that both show seven tools.
+- Ask each client to call `open_workspace` from `pursuit-kit-hosted`. Expect the same HTTPS workspace and distinct client labels. Check that both show eleven tools.
 - Call `review_career` in both clients without making edits. The revision should agree when no one is editing. The active client writes each resume. The connector reports zero additional provider calls and does not measure the client's tokens or cost.
 - If the server rejects registration, check the ports, CLI version and canonical MCP URL. If a port is busy, release it or change both the client and server settings. For an expired request, restart authentication in the client. Disconnect individual clients from the workspace to revoke grants.
 - Local and hosted connections may coexist. Ask for the server by name to avoid mixing profiles.
@@ -101,7 +113,7 @@ First [deploy the hosted pilot](run-hosted-pilot.md). Sign in, complete test che
 | [Gemini.google.com](https://support.google.com/gemini/answer/17209137) | Google currently requires an eligible US personal account, age 18+, English and history on. Set `GEMINI_REDIRECT_URI` to the [exact Google production callback](https://developers.google.com/connected-apps/mcp/oauth) for the integration. Leave it empty to disable Gemini if you cannot confirm the callback. Add the custom app using the hosted URL. |
 | [OpenCode Desktop](https://opencode.ai/docs/mcp-servers/) | Replace the local server entry with [the remote example](../opencode.remote.example.json), substitute the host, then run `opencode mcp auth pursuit-kit`. Use the same fixed loopback port in OpenCode and `OPENCODE_REDIRECT_URI`. |
 
-Never use wildcard callbacks. Check the app name and return address on the consent screen. Revoke individual registrations from the workspace. A successful connection should list seven tools. Test with synthetic data before importing personal notes. Live account and regional availability need to be checked independently.
+Never use wildcard callbacks. Check the app name and return address on the consent screen. Revoke individual registrations from the workspace. A successful connection should list eleven tools. Test with synthetic data before importing personal notes. Live account and regional availability need to be checked independently.
 
 ## Career review tools
 

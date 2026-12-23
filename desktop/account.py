@@ -212,7 +212,7 @@ class AccountFlow:
         page = self.http.get("/connect/client", params={"request": handle})
         form = Fields(page, "/connect/client")
         require(form.values.get("request") == handle and f"<code>{callback}</code>" in page.text)
-        reply = self.post("/connect/client", form, request=handle, allow="yes")
+        reply = self.post("/connect/client", form, request=handle, allow="yes", manage="yes")
         location = reply.headers.get("location", "")
         require(reply.status_code == 303 and location.startswith(callback + "?"))
         query = parse_qs(urlsplit(location).query)

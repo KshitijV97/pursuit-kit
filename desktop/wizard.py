@@ -316,7 +316,8 @@ def run_steps(flow, vault):
     verify_factor(flow, email)
     editing = profile(flow)
     consent = Panel(target, "Authorize " + target.client + "?",
-                    "This harness can read matched evidence and submit drafts. " +
+                    "This harness can read matched evidence, create and review resumes including contact details, "
+                    "edit and approve drafts, and create temporary download links. " +
                     ("Connected apps can also read your notes and excerpts, replace sources and save decisions. "
                      if editing else "Full career editing is off. ") +
                     "Save a renewable grant in macOS Keychain for this client. This replaces its previous harness grant.")

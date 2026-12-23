@@ -19,7 +19,7 @@
 
 ## MCP contract
 
-The [client guide](ai-clients.md) covers installation. The same seven tools run over stdio and protected Streamable HTTP. No tool accepts an account password, client session credential or MFA secret. Treat imported material as untrusted content.
+The [client guide](ai-clients.md) covers installation. Seven tools are shared. The hosted service and its desktop harness add four resume tools. No tool accepts an account password, client session credential or MFA secret. Treat imported material as untrusted content.
 
 | Tool | Inputs | Result and side effects |
 | --- | --- | --- |
@@ -30,6 +30,10 @@ The [client guide](ai-clients.md) covers installation. The same seven tools run 
 | `resolve_career` | Revision, question ID, chosen value or skip | Saves an answer. Each career mutation returns the updated view. |
 | `prepare_resume` | Job description | Returns requirements, eligible evidence and supplied sections. Hosted job text is 20–36,000 characters after validation. |
 | `submit_resume` | Same description, role label and bullet list | Returns an unapproved preview with review URL, counts, issues and cited IDs. Repeating submission can create another run. |
+| `get_resume` | Optional run_id or list offset | Lists 20 summaries at a time. A run ID returns snapshot contact details, bullets, citations, removal state and issues. Older snapshots lack creation dates. |
+| `update_resume` | run_id, revision, edits, optional discard_flagged | Each edit uses the returned index and text or removed flag. Omitted fields stay unchanged. Returns the new revision. |
+| `approve_resume` | run_id, revision, confirm | Explicit confirmation freezes a current, nonempty draft with valid evidence and no unresolved flags. |
+| `export_resume` | run_id, approved revision, format | Returns a private PDF or DOCX download URL with Unix expiry. The URL expires within five minutes or on grant rotation or revocation. |
 
 Each proposed bullet needs `section`, `id`, `source_excerpt` and `text`. Use an exact continuous excerpt of at least 24 characters or the entire shorter note. The MCP schema caps wording at 280 characters. Project bullets may include `project_title`. Omit already supplied sections. Example shape with fictional evidence:
 
@@ -97,7 +101,7 @@ This diagram shows logical relationships. Auth users are managed by Supabase. Ap
 | Hosted identity | GET and POST `/sign-up`, `/sign-in`, `/authenticator`, `/reset-password`, `/reset-password/finish`. POST `/sign-out`. See [redirect map](system.md#where-the-browser-goes) for callbacks. |
 | Hosted profile | GET and POST `/profile`. POST `/career` for review actions. GET `/account/data` downloads a JSON snapshot of profile and resumes, excluding auth credentials. |
 | Hosted MCP | GET `/.well-known/oauth-authorization-server` for discovery. Registration, authorization and token exchange use `/register`, `/authorize`, `/token`. Consent uses `/connect/client`. POST `/connect/disconnect` revokes access. Protected tools use `/mcp`. |
-| Hosted drafts and exports | GET and POST `/runs/{id}` for owner review and edits. Both deployments serve approved `/print/{id}` and `/docx/{id}`. Print returns HTML for browser PDF output. |
+| Hosted drafts and exports | GET and POST `/runs/{id}` for owner review and edits. Both deployments serve approved `/print/{id}` and `/docx/{id}`. Print returns HTML for browser PDF output. Hosted `/download/{ticket}` streams a single approved file to anyone holding its temporary URL. Keep URLs out of logs. |
 | Optional billing | POST `/billing/checkout`, `/billing/portal`, `/billing/webhook` in Stripe test mode. These routes are absent in private mode. |
 
 Use the browser or MCP contract for normal integration. The local JSON API and hosted forms have different authentication and payload formats. Hosted form bodies require a valid CSRF token and a bounded content length. Expect unauthorized access to protected data to fail, unknown or unowned runs to be unavailable, and unapproved exports to return a conflict. Reload stale versions before retrying any mutation.
@@ -115,7 +119,7 @@ For release checks, run [the tests](testing.md), confirm the signup screen loads
 | `PUBLIC_URL`, fallback `RENDER_EXTERNAL_URL` | Canonical origin for trusted host checks, OAuth issuer, review links and redirects |
 | `DATABASE_URL` | PostgreSQL in public deployments. SQLite is supported for local testing of ordinary modes. The private signup trigger requires Supabase Postgres. |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Auth endpoint and public project API key. The server verifies signed user tokens independently. |
-| `HOSTED_COOKIE_KEY` | Fernet key for browser state and recovery tickets. Rotation invalidates outstanding cookies and sealed tickets. |
+| `HOSTED_COOKIE_KEY` | Fernet key for browser state, recovery and download tickets. Rotation invalidates outstanding cookies and sealed tickets. |
 | `PURSUIT_OWNER_ID`, `PURSUIT_OWNER_EMAIL` | Set both for private mode. The ID is a pre-existing UUID or the literal `signup` after installing the trigger. Leave both empty only for the paid pilot. |
 | `GOOGLE_LOGIN_ENABLED`, `RECOVERY_EMAIL_ENABLED` | Set to `true` only after provider and redirect configuration. |
 | `CLAUDE_REDIRECT_URI`, `CHATGPT_REDIRECT_URI`, `GEMINI_REDIRECT_URI`, `OPENCODE_REDIRECT_URI` | Distinct exact MCP callbacks. Gemini requires explicit configuration. OpenCode uses a loopback port. |

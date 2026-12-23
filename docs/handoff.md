@@ -15,7 +15,7 @@ flowchart LR
   D --> K[Keychain grant per client]
   H --> M[Hosted MCP]
   O[OpenCode or web chat] -->|OAuth| M
-  M --> T[Shared seven tool schemas]
+  M --> T[Hosted MCP tools]
   T --> E[Career evidence and deterministic matching]
   E --> P[(Private Postgres)]
   T --> V[Draft validation and history]
@@ -54,7 +54,7 @@ See [testing](testing.md) and [deployment](run-hosted-pilot.md). Deploy from `ma
 ## Next implementation work
 
 1. **P1 — Reduce context and measure it.** Add a test that fails on provider inference in hosted MCP. Measure serialized sizes for fixed fixtures. Add revision-bound job handles, paginated career reads and compact change responses. Reject stale evidence. Preserve the existing schemas until callers migrate. Keep token estimates separate from billing.
-2. **P1 — Complete the chat workflow.** Add explicit revision-bound approval, authenticated time-limited exports and editable notes with change previews and undo. Keep approval separate from draft submission. Test revoked access, wrong owner and changed evidence.
+2. **P1 — Complete the chat workflow.** Verify hosted approval and expiring links in production. Add editable notes with change previews and undo. Keep approval separate from draft submission. Test revoked access, wrong owner and changed evidence.
 3. **P1 — Prepare for multiple users.** Preserve the private owner gate until tenant isolation, registration, deletion, quotas and synthetic reviewer accounts pass independent tests. Never weaken owner MFA for a reviewer.
 4. **P2 — Distribute one remote MCP backend.** Prepare separate listings for the [ChatGPT Directory](https://developers.openai.com/plugins/deploy/submission), [Claude connectors](https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy) and [Gemini Connected Apps](https://developers.google.com/connected-apps/gpc/perform-the-steps). Recheck each platform’s requirements, exact callback URLs, publisher verification, reviewer access, privacy policy and tool permissions before submission. Test each with an isolated account. Marketplace users should connect through OAuth without installing the Mac harness. No public listing is assumed.
 5. **P3 — Operations.** Benchmark cold starts, storage, error recovery and hosting costs before enabling real billing. LinkedIn remains a manual snapshot until an authorized sync integration is available.

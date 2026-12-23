@@ -4,7 +4,7 @@ from hashlib import sha256
 from html import escape
 import base64
 import career
-from chat_tools import CAREER_ACCESS_HELP, INSTRUCTIONS, preview, register_tools
+from chat_tools import CAREER_ACCESS_HELP, INSTRUCTIONS, preview, register_resume_tools, register_tools
 import json
 from secrets import compare_digest, token_urlsafe
 from time import time
@@ -30,9 +30,10 @@ from app import CAREER_TEMPLATE, PROFILE_FIELDS, ROOT, UserError, resume_html, r
 from hosted.billing import BillingError, StripeBilling
 from hosted.config import Settings
 from hosted.connector import WorkspaceOAuth, SCOPE, SCOPES
+from hosted.exports import MIME, download_file, download_link
 from hosted.identity import AuthRequestError, IdentityError, PasswordRejected, SupabaseIdentity
 from hosted.passwords import MAX_LENGTH, MIN_LENGTH, password_error
-from hosted.resumes import prepare, save_draft, update_draft, workspace
+from hosted.resumes import prepare, resume_view, review_saved, save_draft, update_draft, workspace
 from hosted.store import Account, Run, database, private_owner
 
 
@@ -120,6 +121,35 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     register_tools(mcp, mcp_identity, lambda owner, payload: career_action(owner, payload, True),
                    lambda owner, job: prepare(sessions, owner, job), submit, workspace_url)
+
+    def resume_identity():
+        owner, client = mcp_identity()
+        if not get_access_token().token.startswith("manage."):
+            raise UserError("Reconnect Pursuit Kit to allow review, editing, approval and downloads.")
+        return owner, client
+
+    def revise(owner, run_id, revision, edits, discard, approve):
+        run = update_draft(sessions, owner, run_id, str(revision), edits, discard, approve)
+        if not run:
+            raise UserError("Resume not found.")
+        return resume_view(run)
+
+    def share(run_id, revision, fmt):
+        return download_link(sessions, seal, config.origin, get_access_token(), run_id, revision, fmt)
+
+    register_resume_tools(mcp, resume_identity,
+                          lambda owner, run_id, offset: review_saved(sessions, owner, run_id, offset),
+                          revise, share)
+
+    async def download(request):
+        result = await run_in_threadpool(download_file, sessions, seal, config.callbacks,
+                                         request.path_params["ticket"])
+        if result is None:
+            raise HTTPException(404, "Download unavailable. Request a fresh link in your connected app.")
+        fmt, content = result
+        return Response(content, media_type=MIME[fmt],
+                        headers={"Content-Disposition": f'attachment; filename="resume.{fmt}"',
+                                 "X-Robots-Tag": "noindex, nofollow"})
 
     def page(title, body, status=200, *, compact=False):
         layout = "shell access" if compact else "shell"
@@ -675,14 +705,17 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                 return page(title, '<p>Activate paid test access first, then return to this page.</p>'
                             '<p><a href="/" target="_blank" rel="noopener">Open billing</a></p>')
             callback = next(url for url, name in config.callbacks.items() if name == client)
-            return page(title, f'<p>{client} can read matched evidence and submit drafts. {access}</p>'
+            return page(title, f'<p>{client} can read matched evidence, create and review resumes including contact details, '
+                        f'edit and approve drafts, and create download links. Anyone with a link can download '
+                        f'that file for up to five minutes. {access}</p>'
                         f'<p>Only continue if you started this connection. Return address <code>{escape(callback)}</code></p>'
-                        + form("/connect/client", csrf, hidden + '<input type="hidden" name="allow" value="yes">', "Allow " + client)
+                        + form("/connect/client", csrf, hidden + '<input type="hidden" name="manage" value="yes"><input type="hidden" name="allow" value="yes">', "Allow " + client)
                         + form("/connect/client", csrf, hidden, "Deny"))
         if not owner:
             raise HTTPException(401, "Sign in and verify with your authenticator first.")
         data = await fields(request)
-        target = await run_in_threadpool(connector.consent, data.get("request", ""), owner, data.get("allow") == "yes")
+        target = await run_in_threadpool(connector.consent, data.get("request", ""), owner, data.get("allow") == "yes",
+                                             data.get("manage") == "yes")
         return RedirectResponse(target, 303)
 
     async def disconnect(request):
@@ -704,9 +737,14 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         run = owned_run(owner, run_id)
         if request.method == "POST":
             data = await fields(request)
-            edits = {index: data[f"bullet_{index}"] for index in range(len(run["bullets"])) if f"bullet_{index}" in data}
-            updated = await run_in_threadpool(update_draft, sessions, owner, run_id, data.get("revision"),
-                edits, {index for index in range(len(run["bullets"])) if f"remove_{index}" in data},
+            edits = []
+            for index in range(len(run["bullets"])):
+                removed = f"remove_{index}" in data
+                edit = {"index": index, "removed": removed}
+                if not removed and f"bullet_{index}" in data:
+                    edit["text"] = data[f"bullet_{index}"]
+                edits.append(edit)
+            updated = await run_in_threadpool(update_draft, sessions, owner, run_id, data.get("revision"), edits,
                 data.get("discard") == "yes", data.get("action") == "approve")
             if not updated:
                 raise HTTPException(404, "Resume not found.")
@@ -756,7 +794,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             raise HTTPException(409, "Approve the resume before exporting.")
         if request.url.path.startswith("/docx/"):
             content = await run_in_threadpool(resume_word, run)
-            return Response(content, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            return Response(content, media_type=MIME["docx"],
                             headers={"Content-Disposition": 'attachment; filename="pursuit-kit-resume.docx"'})
         return HTMLResponse(resume_html(run))
 
@@ -807,6 +845,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         Route("/connect/claude", consent, methods=["GET", "POST"]),
         Route("/connect/disconnect", disconnect, methods=["POST"]),
         Route("/runs/{run_id}", review, methods=["GET", "POST"]),
+        Route("/download/{ticket}", download),
         Route("/print/{run_id}", export), Route("/docx/{run_id}", export),
         Route("/account/data", export_account),
         Route("/style.css", asset), Route("/resume.css", asset), Route("/print.js", asset),

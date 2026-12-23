@@ -1,2 +1,3 @@
 -r requirements.txt
 playwright==1.65.1
+pypdf==6.6.0

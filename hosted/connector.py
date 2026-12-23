@@ -75,7 +75,7 @@ class WorkspaceOAuth:
                 return self.callbacks.get(row.data["params"]["redirect_uri"])
             return None
 
-    def consent(self, handle, user_id, allow):
+    def consent(self, handle, user_id, allow, manage=False):
         with self.sessions.begin() as db:
             row = db.get(Authorization, digest(handle), with_for_update=True)
             if not row or row.expires <= time() or "params" not in row.data:
@@ -89,7 +89,7 @@ class WorkspaceOAuth:
             account = db.get(Account, user_id, with_for_update=True)
             if not account or not account.paid:
                 raise UserError("Activate your Pursuit Kit test subscription before connecting a client.")
-            code = token_urlsafe(32)
+            code = ("manage." if manage else "") + token_urlsafe(32)
             expiry = int(time()) + 120
             issued = AuthorizationCode(code=code, client_id=row.data["client_id"], subject=user_id,
                                        scopes=params.scopes or [SCOPE], expires_at=expiry, code_challenge=params.code_challenge,
@@ -114,15 +114,19 @@ class WorkspaceOAuth:
             if not row or row.expires <= time() or not account or not account.paid:
                 raise TokenError("invalid_grant", "This authorization expired or paid access is inactive.")
             db.delete(row)
-            return self.issue(db, client.client_id, account.id, authorization_code.scopes)
+            return self.issue(db, client.client_id, account.id, authorization_code.scopes,
+                              authorization_code.code.startswith("manage."))
 
-    def issue(self, db, client_id, owner, scopes):
+    def issue(self, db, client_id, owner, scopes, manage):
         if SCOPE not in scopes:
             raise TokenError("invalid_scope", "Resume access is required.")
         access, refresh = token_urlsafe(32), token_urlsafe(32)
         # The digest covers the marker so a caller cannot alter the granted scope.
         if "offline_access" in scopes:
             refresh = "offline." + refresh
+        # Keep old draft-only grants limited even across refreshes.
+        if manage:
+            access, refresh = "manage." + access, "manage." + refresh
         now = int(time())
         db.add(Grant(access=digest(access), refresh=digest(refresh), owner=owner, client_id=client_id,
                      access_until=now + ACCESS_SECONDS, refresh_until=now + REFRESH_SECONDS))
@@ -133,7 +137,7 @@ class WorkspaceOAuth:
             row = db.scalar(select(Grant).where(Grant.refresh == digest(refresh_token), Grant.client_id == client.client_id))
             if row and row.refresh_until > time():
                 return RefreshToken(token=refresh_token, client_id=row.client_id, subject=row.owner,
-                                    scopes=SCOPES if refresh_token.startswith("offline.") else [SCOPE],
+                                    scopes=SCOPES if refresh_token.removeprefix("manage.").startswith("offline.") else [SCOPE],
                                     expires_at=row.refresh_until, resource=self.resource)
         return None
 
@@ -145,7 +149,7 @@ class WorkspaceOAuth:
             if not row or row.refresh_until <= time() or not account or not account.paid:
                 raise TokenError("invalid_grant", "Reconnect your client after restoring your paid access.")
             db.delete(row)
-            return self.issue(db, client.client_id, account.id, scopes)
+            return self.issue(db, client.client_id, account.id, scopes, refresh_token.token.startswith("manage."))
 
     def lookup_access(self, token):
         with self.sessions() as db:
