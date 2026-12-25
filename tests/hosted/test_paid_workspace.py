@@ -475,7 +475,7 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
             if not error:
                 return result.get("structuredContent") or json.loads(result["content"][0]["text"])
 
-        return call
+        return call, token, client_id
 
     def test_resume_contact_and_evidence_edits(self):
         notes = (PROFILE["career"] + "\n# Projects\n## Sample app\n- Built a Python scheduler for the team."
@@ -483,7 +483,7 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
                  "\n# Skills\n- Java and Spring Boot for web applications.\n- Python and pytest for testing."
                  "\n- Go and gRPC for internal services.\n- LinkedIn Learning: Cloud basics."
                  "\n- [verify] Redis and Kafka.")
-        call = self.codex_tools({**PROFILE, "career": notes})
+        call, _, _ = self.codex_tools({**PROFILE, "career": notes})
         prep = call("prepare_resume", job_description=JOB)
         source = next(r for r in prep["evidence"] if "Python scheduler" in r["evidence"])
         draft = call("submit_resume", job_description=JOB, role_label="Sample",
@@ -538,7 +538,7 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
         from docx import Document
         from pypdf import PdfReader
 
-        call = self.codex_tools({**PROFILE, "career": PROFILE["career"] + "\n# Skills\n- Testing with Python and pytest."})
+        call, token, client_id = self.codex_tools({**PROFILE, "career": PROFILE["career"] + "\n# Skills\n- Testing with Python and pytest."})
         draft = call("submit_resume", job_description=JOB, role_label="Platform", bullets=OUTPUT["bullets"])
         key = {"run_id": draft["run_id"]}
         self.assertEqual(call("get_resume")["resumes"][0]["run_id"], key["run_id"])
