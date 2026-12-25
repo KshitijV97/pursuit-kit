@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app import (
     DraftEvidenceError, PROFILE_FIELDS, UserError, active_bullets, attach_project_details,
     check_current_evidence, complete_core_sections, display_job_brief, draft_eligible, editor_wording,
-    evidence, model_evidence, ordered_resume_bullets, profile_sections, section_for_source, text, validate_draft,
+    evidence, model_evidence, ordered_resume_bullets, profile_sections, reuse_identity, safe_link, section_for_source, text, validate_draft,
 )
 from job_match import match_job
 from hosted.store import Account, Run
@@ -69,7 +69,47 @@ def save_draft(sessions, owner, job, label, bullets, compute=None):
         return run
 
 
-def update_draft(sessions, owner, run_id, revision, edits, discard, approve):
+def edit_sources(profile, run):
+    if not profile.get("allowCareerTools"):
+        raise UserError("Enable career editing for connected apps to select new evidence.")
+    projects = {(b["source"]["category"], b["source"]["heading"]) for b in run["bullets"]
+                if b["section"] == "Projects" and b["source"]["heading"]}
+    notes = career.review(profile.get("career", ""), profile.get("review", {}))[1]
+    return {r["id"]: r for r in evidence(notes) if draft_eligible(r) and
+            (section_for_source(r) == "Skills" or
+             (section_for_source(r) == "Projects" and (r["category"], r["heading"]) in projects))}
+
+
+def cited_bullet(change, sources, existing):
+    source = sources.get(change["evidence_id"])
+    if not source:
+        raise UserError("Select current skill or project evidence from get_resume.")
+    section = section_for_source(source)
+    item = {"section": section, "source": source, "text": editor_wording(change["text"], source)}
+    if section == "Projects":
+        project = next(b for b in existing if b["section"] == section and
+                       all(b["source"][k] == source[k] for k in ("category", "heading")))
+        for field in ("display_title", "project_links"):
+            if field in project:
+                item[field] = project[field]
+    else:
+        item["from_profile"] = True
+    return item
+
+
+def contact_snapshot(saved, changes):
+    result = dict(saved)
+    for key, raw in changes.items():
+        if key not in PROFILE_FIELDS or any(ord(c) < 32 for c in raw):
+            raise UserError("Use a single line for each resume contact field.")
+        value = text(raw, 250, key.capitalize())
+        if key == "name" and not value:
+            raise UserError("Keep a name on the resume.")
+        result[key] = safe_link(value) if key in ("github", "linkedin", "portfolio") else value
+    return result
+
+
+def update_draft(sessions, owner, run_id, revision, edits, discard, approve, *, contact=None, additions=()):
     with sessions.begin() as session:
         profile = workspace(session, owner, paid=True, locked=True).profile
         row = session.scalar(select(Run).where(Run.id == run_id, Run.owner == owner).with_for_update())
@@ -84,8 +124,11 @@ def update_draft(sessions, owner, run_id, revision, edits, discard, approve):
             check_current_evidence(run, career.review(profile.get("career", ""), profile.get("review", {}))[1])
             row.document = {**run, "approved": True, "revision": run["revision"] + 1}
             return row.document
-        if not edits and not (discard and run["issues"]):
-            raise UserError("Provide bullet edits or explicitly discard flagged proposals.")
+        if not (edits or additions or contact or (discard and run["issues"])):
+            raise UserError("Supply contact or bullet changes, or explicitly discard flagged proposals.")
+        header = contact_snapshot(run["contact"], contact or {})
+        citing = additions or any("evidence_id" in edit for edit in edits)
+        sources = edit_sources(profile, run) if citing else {}
         revised = [dict(b) for b in run["bullets"]]
         seen = set()
         for edit in edits:
@@ -100,9 +143,23 @@ def update_draft(sessions, owner, run_id, revision, edits, discard, approve):
                 item["removed"] = True
             elif edit.get("removed") is False:
                 item.pop("removed", None)
-            if "text" in edit and edit["text"] != item["text"]:
+            if "evidence_id" in edit:
+                if "text" not in edit:
+                    raise UserError("Provide the wording for the new citation.")
+                replacement = cited_bullet(edit, sources, run["bullets"])
+                if replacement["section"] != item["section"] or (item["section"] == "Projects" and
+                        any(item["source"][k] != replacement["source"][k] for k in ("category", "heading"))):
+                    raise UserError("Keep each citation in its original section and project.")
+                item.update(replacement)
+            elif "text" in edit and edit["text"] != item["text"]:
                 item["text"] = editor_wording(edit["text"], item["source"])
-        row.document = {**run, "bullets": revised, "issues": [] if discard else run["issues"],
+        revised.extend(cited_bullet(change, sources, run["bullets"]) for change in additions)
+        if citing or any(e.get("removed") is False for e in edits):
+            identities = [reuse_identity(b["source"]) for b in revised
+                          if not b.get("removed") and b["section"] in ("Skills", "Projects")]
+            if len(set(identities)) != len(identities):
+                raise UserError("Use each skill or project source only once.")
+        row.document = {**run, "contact": header, "bullets": revised, "issues": [] if discard else run["issues"],
                         "revision": run["revision"] + 1}
         return row.document
 
@@ -119,15 +176,20 @@ def resume_view(run):
                         for b in ordered_resume_bullets(bullets)]}
 
 
-def review_saved(sessions, owner, run_id, offset):
+def review_saved(sessions, owner, run_id, offset, include_sources=False):
     with sessions() as db:
-        workspace(db, owner, paid=True)
+        account = workspace(db, owner, paid=True)
         query = select(Run).where(Run.owner == owner)
         if run_id:
             row = db.scalar(query.where(Run.id == run_id))
             if not row:
                 raise UserError("Resume not found.")
-            return resume_view(row.document)
+            result = resume_view(row.document)
+            if include_sources:
+                result["sources"] = [{"evidence_id": r["id"], "section": section_for_source(r),
+                                      "heading": r["heading"], "evidence": r["evidence"]}
+                                     for r in edit_sources(account.profile, row.document).values()]
+            return result
         doc = Run.document
         rows = db.execute(query.with_only_columns(
             Run.id, doc["label"].as_string(), doc["revision"].as_integer(), doc["approved"].as_boolean(),

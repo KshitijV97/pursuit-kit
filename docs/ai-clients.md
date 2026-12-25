@@ -18,6 +18,10 @@ After upgrading, reconnect once to authorize access to saved resumes, including 
 
 > Shorten the first experience bullet, hide the last project and show me the updated resume.
 
+> Add my email to this draft, keep the phone number and show me the available Skills and project notes. Add the supported cloud skills and revise the project using its new evidence.
+
+Contact edits affect only the selected draft. Pass the complete phone and email line in `contact.contact` and only the other fields you want to change. For additional evidence, enable career editing and call `get_resume` with `include_sources`. Use one returned `evidence_id` and supported wording for each addition. A new project fact needs confirmation in the career library before you can cite it. Refresh the sources after changing the library.
+
 > I approve the revision you just showed me. Give me PDF and Word downloads.
 
 Approval is final for that revision. If the draft changes, review the new version before approving. Each download link opens the file directly. Anyone with the link can use it for up to five minutes. Keep it private. Request another link in chat if it expires or the connection refreshes.
