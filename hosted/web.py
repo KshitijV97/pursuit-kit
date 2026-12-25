@@ -128,8 +128,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             raise UserError("Reconnect Pursuit Kit to allow review, editing, approval and downloads.")
         return owner, client
 
-    def revise(owner, run_id, revision, edits, discard, approve):
-        run = update_draft(sessions, owner, run_id, str(revision), edits, discard, approve)
+    def revise(owner, run_id, revision, edits, discard, approve, **options):
+        run = update_draft(sessions, owner, run_id, str(revision), edits, discard, approve, **options)
         if not run:
             raise UserError("Resume not found.")
         return resume_view(run)
@@ -138,7 +138,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         return download_link(sessions, seal, config.origin, get_access_token(), run_id, revision, fmt)
 
     register_resume_tools(mcp, resume_identity,
-                          lambda owner, run_id, offset: review_saved(sessions, owner, run_id, offset),
+                          lambda owner, run_id, offset, include: review_saved(sessions, owner, run_id, offset, include),
                           revise, share)
 
     async def download(request):

@@ -30,8 +30,8 @@ The [client guide](ai-clients.md) covers installation. Seven tools are shared. T
 | `resolve_career` | Revision, question ID, chosen value or skip | Saves an answer. Each career mutation returns the updated view. |
 | `prepare_resume` | Job description | Returns requirements, eligible evidence and supplied sections. Hosted job text is 20–36,000 characters after validation. |
 | `submit_resume` | Same description, role label and bullet list | Returns an unapproved preview with review URL, counts, issues and cited IDs. Repeating submission can create another run. |
-| `get_resume` | Optional run_id or list offset | Lists 20 summaries at a time. A run ID returns snapshot contact details, bullets, citations, removal state and issues. Older snapshots lack creation dates. |
-| `update_resume` | run_id, revision, edits, optional discard_flagged | Each edit uses the returned index and text or removed flag. Omitted fields stay unchanged. Returns the new revision. |
+| `get_resume` | Optional run_id, list offset, include_sources | Lists 20 summaries at a time. A run ID returns snapshot contact details, bullets, citations, removal state and issues. Older snapshots lack creation dates. Request include_sources with a run ID for eligible skill notes and notes for projects already on the resume. This requires career access. |
+| `update_resume` | run_id, revision, optional edits, contact, additions, discard_flagged | Patch the draft contact snapshot or edit indexed bullets. Each addition needs text and a current evidence_id. Replacement citations require text and must match the section and project. Source selection requires career access. Invalid edits reject the whole revision. Omitted fields stay unchanged. |
 | `approve_resume` | run_id, revision, confirm | Explicit confirmation freezes a current, nonempty draft with valid evidence and no unresolved flags. |
 | `export_resume` | run_id, approved revision, format | Returns a private PDF or DOCX download URL with Unix expiry. The URL expires within five minutes or on grant rotation or revocation. |
 

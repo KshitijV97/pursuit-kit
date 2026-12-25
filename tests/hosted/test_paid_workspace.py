@@ -450,16 +450,12 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
         self.assertIn("Entry 89", content)
         self.assertIn("Engineering & Operations", content)
 
-    def test_codex_resume_lifecycle(self):
-        from io import BytesIO
-        from docx import Document
-        from pypdf import PdfReader
-
+    def codex_tools(self, profile):
         self.login()
         with self.sessions.begin() as db:
             account = db.get(Account, OWNER)
             account.paid_until = int(time.time()) + 600
-            account.profile = {**PROFILE, "career": PROFILE["career"] + "\n# Skills\n- Testing with Python and pytest."}
+            account.profile = profile
         verifier = "v" * 48
         client_id, consent = self.authorization(verifier, self.settings.codex_redirect)
         html = self.client.get(consent).text
@@ -479,6 +475,70 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
             if not error:
                 return result.get("structuredContent") or json.loads(result["content"][0]["text"])
 
+        return call
+
+    def test_resume_contact_and_evidence_edits(self):
+        notes = (PROFILE["career"] + "\n# Projects\n## Sample app\n- Built a Python scheduler for the team."
+                 "\n- Added OAuth login for the team's web app.\n## Other app\n- Built a different service.\n## Omitted app\n- Go CLI"
+                 "\n# Skills\n- Java and Spring Boot for web applications.\n- Python and pytest for testing."
+                 "\n- Go and gRPC for internal services.\n- LinkedIn Learning: Cloud basics."
+                 "\n- [verify] Redis and Kafka.")
+        call = self.codex_tools({**PROFILE, "career": notes})
+        prep = call("prepare_resume", job_description=JOB)
+        source = next(r for r in prep["evidence"] if "Python scheduler" in r["evidence"])
+        draft = call("submit_resume", job_description=JOB, role_label="Sample",
+                     bullets=[{"id": source["id"], "section": "Projects", "text": source["evidence"],
+                               "source_excerpt": source["evidence"]}])
+        key = {"run_id": draft["run_id"]}
+        self.assertNotIn("sources", call("get_resume", **key))
+        call("get_resume", **key, include_sources=True, error=True)
+        call("update_resume", **key, revision=0, additions=[{"text": "Go", "evidence_id": "unknown"}], error=True)
+        with self.sessions.begin() as db:
+            account = db.get(Account, OWNER)
+            account.profile = {**account.profile, "allowCareerTools": True}
+        view = call("get_resume", **key, include_sources=True)
+        self.assertNotIn("LinkedIn Learning", str(view["sources"]))
+        self.assertNotIn("Redis", str(view["sources"]))
+        self.assertNotIn("Omitted app", str(view["sources"]))
+        project = next(b for b in view["bullets"] if b["heading"] == "Sample app")
+        def citation(prefix):
+            return next(r["evidence_id"] for r in view["sources"] if r["evidence"].startswith(prefix))
+        used = {b["evidence_id"] for b in view["bullets"]}
+        unused, = [r for r in view["sources"] if r["section"] == "Skills" and r["evidence_id"] not in used]
+        add = {"text": unused["evidence"].split(" for ")[0], "evidence_id": unused["evidence_id"]}
+        edit = {"index": project["index"], "text": "Added OAuth login for the web app.",
+                "evidence_id": citation("Added OAuth")}
+        call("update_resume", **key, revision=0, error=True,
+             edits=[{**edit, "evidence_id": citation("Built a different"), "text": "Built a different service."}])
+        header = {"contact": "555-0100 · new@example.test", "portfolio": "https://example.test/new"}
+        for invalid in ({"github": "javascript:alert(1)"}, {"name": "  "}, {"contact": "x\ny"}):
+            call("update_resume", **key, revision=0, contact=invalid, error=True)
+        for invalid in ([add, add], [{**add, "text": "Go and 900 services"}],
+                        [{**add, "evidence_id": "fake"}], [{**add, "text": "React"}]):
+            call("update_resume", **key, revision=0, contact=header, additions=invalid, error=True)
+        call("update_resume", **key, revision=0, edits=[{**add, "index": project["index"]}], error=True)
+        self.assertEqual(call("get_resume", **key)["contact"]["contact"], PROFILE["contact"])
+        saved = call("update_resume", **key, revision=0, contact=header, additions=[add], edits=[edit])
+        self.assertEqual(saved["revision"], 1)
+        self.assertFalse(saved["approved"])
+        self.assertEqual(saved["contact"]["contact"], header["contact"])
+        self.assertEqual(saved["contact"]["github"], PROFILE["github"])
+        self.assertEqual(next(b for b in saved["bullets"] if b["index"] == edit["index"])["evidence_id"],
+                         edit["evidence_id"])
+        self.assertIn(add["text"], [b["text"] for b in saved["bullets"] if b["section"] == "Skills"])
+        with self.sessions() as db:
+            self.assertEqual(db.get(Account, OWNER).profile["contact"], PROFILE["contact"])
+        call("update_resume", **key, revision=0, contact=header, error=True)
+        approved = call("approve_resume", **key, revision=1, confirm=True)
+        self.assertTrue(approved["approved"])
+        call("update_resume", **key, revision=2, contact=header, error=True)
+
+    def test_codex_resume_lifecycle(self):
+        from io import BytesIO
+        from docx import Document
+        from pypdf import PdfReader
+
+        call = self.codex_tools({**PROFILE, "career": PROFILE["career"] + "\n# Skills\n- Testing with Python and pytest."})
         draft = call("submit_resume", job_description=JOB, role_label="Platform", bullets=OUTPUT["bullets"])
         key = {"run_id": draft["run_id"]}
         self.assertEqual(call("get_resume")["resumes"][0]["run_id"], key["run_id"])
