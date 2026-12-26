@@ -10,6 +10,14 @@ The active chat model compares your evidence and writes the resume. Pursuit Kit 
 
 The model needs access to the files you provide in the chat. LinkedIn snapshots are manual. Hosted connections can continue in chat. Local-only users can open the review link for approval and exports. The local website's separate Generate button uses the site's configured provider.
 
+## Draft a hosted resume in Codex
+
+Use two pages when supported by relevant evidence, unless the posting or applicant specifies a different length. Give priority to ownership, technical decisions and outcomes in production. Use the remaining space for distinct projects, skills and education.
+
+Hosted `prepare_resume` returns a drafting guide and up to four suggested projects with evidence IDs. Choose the best matches. Submit one or two `Summary` bullets before the body. Cite one exact note per point, even when reusing a source from the body. Describe relevant experience first and connect it to the target role when supported. The summary opts into the selected outline. Education and omitted skills come from the profile. Older clients without a summary retain automatic section completion.
+
+Review `layout.pdf_pages`, `break_before` and `room_for_more_evidence` after submitting or editing. The space estimate prompts a check for missing achievements. Shorten overflow before approving. Word uses the same suggested section break, though fonts and pagination can vary by editor.
+
 ## Review a hosted resume in chat
 
 After upgrading, reconnect once to authorize access to saved resumes, including contact details, editing, approval and downloads. For native Codex, run `codex mcp login pursuit-kit-hosted` and open a fresh session. For the updated desktop harness, sign in again through its private dialog. Existing grants retain their original permissions until you reconnect.

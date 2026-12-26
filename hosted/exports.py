@@ -1,66 +1,18 @@
 """Short-lived download capabilities for a single approved snapshot and format."""
-from html import escape
-from io import BytesIO
 import json
 from time import time
 
 from cryptography.fernet import InvalidToken
-from reportlab.lib.pagesizes import letter
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate
 from sqlalchemy import select
 
-from app import UserError, resume_groups, resume_word, safe_link
+from app import UserError, resume_word
+from hosted.layout import render_pdf
 from hosted.connector import digest
 from hosted.resumes import workspace
 from hosted.store import Grant, OAuthClient, Run
 
 LIFETIME = 300
 MIME = {"pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
-pdfmetrics.registerFont(TTFont("Vera", "Vera.ttf"))
-pdfmetrics.registerFont(TTFont("VeraBold", "VeraBd.ttf"))
-
-
-def render_pdf(run):
-    stream = BytesIO()
-    doc = SimpleDocTemplate(stream, pagesize=letter, title="Resume", leftMargin=41, rightMargin=41,
-                            topMargin=41, bottomMargin=41)
-    story = []
-
-    def link(label, url):
-        return f'<a href="{escape(safe_link(url))}" underline="1">{escape(label)}</a>'
-
-    def line(markup, size=10, *, heading=False, before=0, bullet=False, keep=False):
-        style = ParagraphStyle("resume", fontName="VeraBold" if heading else "Vera", fontSize=size,
-                               leading=size * 1.3, spaceBefore=before, spaceAfter=3,
-                               keepWithNext=heading or keep, leftIndent=13 if bullet else 0,
-                               bulletFontName="Vera", bulletFontSize=9, allowOrphans=0, allowWidows=0)
-        story.append(Paragraph(markup, style, bulletText="•" if bullet else None))
-
-    profile = run["contact"]
-    line(escape(profile["name"]), 21, heading=True)
-    contact = [escape(profile["contact"])]
-    for key, label in (("linkedin", "LinkedIn"), ("portfolio", "Portfolio"), ("github", "GitHub")):
-        if profile.get(key):
-            contact.append(link(label, profile[key]))
-    line(" · ".join(filter(None, contact)), keep=True)
-    for section, entries in resume_groups(run).items():
-        line(escape(section), 13, heading=True, before=7)
-        for heading, bullets in entries.items():
-            title = (bullets[0].get("display_title") or heading).replace(" — ", " · ")
-            links = bullets[0].get("project_links", [])
-            website = next((item["url"] for item in links if item["label"] == "Website"), "")
-            if title:
-                line(link(title, website) if website else escape(title), 10.5, heading=True, before=4)
-            extra = [link(item["url"], item["url"]) for item in links if not title or item["url"] != website]
-            if extra:
-                line(" · ".join(extra), 9, keep=True)
-            for bullet in bullets:
-                line(escape(bullet["text"]), bullet=True)
-    doc.build(story)
-    return stream.getvalue()
 
 
 def approved(db, owner, run_id, revision):

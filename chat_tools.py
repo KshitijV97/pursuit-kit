@@ -19,6 +19,11 @@ across the sources in each role. Do not treat an omission as a contradiction. Sh
 and ask the user about discrepancies. For differently worded versions of one fact, use compare_career
 before resolve_career. Never choose a disputed fact yourself. Use the latest revision for each change.
 For drafting, call prepare_resume with the posting, write the bullets yourself, then call submit_resume.
+Use both pages fully when relevant evidence allows, unless the user or posting specifies a different length.
+Give work experience priority. Use space for distinct examples of ownership, technical decisions, leadership
+and outcomes, then the strongest related projects. Avoid filler, repetitive bullets and oversized spacing.
+When prepare_resume provides drafting_guide, follow it. Submit one or two cited Summary bullets first.
+Use project_shortlist to choose relevant projects and report layout warnings before approval.
 Use one cited note per bullet. Preserve scope and units. Don't invent results or fill evidence gaps.
 Show the saved preview, any issues and the review link. Do not say a draft is approved."""
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -40,7 +45,8 @@ def compute(client):
 
 
 def preview(run, url):
-    return {"run_id": run.get("id"), "revision": run.get("revision", 0), "review_url": url,
+    return {**({"layout": run["layout"]} if "layout" in run else {}),
+            "run_id": run.get("id"), "revision": run.get("revision", 0), "review_url": url,
             "bullets": len(run["bullets"]), "flagged": len(run.get("issues", [])),
             "issues": run.get("issues", []), "approved": False,
             "preview": [{"section": b["section"], "heading": b["source"]["heading"], "text": b["text"],
@@ -83,13 +89,15 @@ def register_tools(mcp, identity, career_action, prepare, submit, workspace_url)
     @mcp.tool(annotations=READ)
     def prepare_resume(job_description: str) -> dict:
         """Retrieve matched evidence. Write the resume in this chat using the exact evidence IDs.
-        Omit locally supplied sections. Use up to four concise bullets per role. Call submit_resume."""
+        Follow drafting_guide when present, including Summary and project selection. Omit automatic sections.
+        Use up to four concise bullets per role. Call submit_resume."""
         owner, client = identity()
         return {**prepare(owner, job_description), "compute": compute(client)}
 
     @mcp.tool(annotations=CREATE)
     def submit_resume(job_description: str, role_label: str, bullets: list[Bullet]) -> dict:
         """Save a cited draft written by the current client. Use the same job description as prepare_resume.
+        Include cited Summary entries when drafting_guide is present.
         Show the returned preview, flagged claims and review link. No approval or model call occurs here."""
         owner, client = identity()
         route = compute(client)
