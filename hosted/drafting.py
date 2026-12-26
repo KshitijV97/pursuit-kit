@@ -11,7 +11,7 @@ GUIDE = (
     "tenure, goals or credentials. Prioritize distinct production decisions, outcomes and leadership. "
     "Select up to four relevant completed projects from the evidence, usually one or two results each. "
     "Prefer measured results and individual contributions. You may omit unrelated hackathons. "
-    "Use concise Skills bullets from the supplied skill notes when useful. Education is automatic. "
+    "{skills} Education is automatic. "
     "Use up to 24 body bullets plus the summary. Use both pages when supported unless a shorter resume is requested. "
     "Check layout.pdf_pages and revise overflow before approval. If room_for_more_evidence is true, "
     "look for additional distinct results before review. Never pad or duplicate claims."

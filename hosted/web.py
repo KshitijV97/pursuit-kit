@@ -33,7 +33,7 @@ from hosted.connector import WorkspaceOAuth, SCOPE, SCOPES
 from hosted.exports import MIME, download_file, download_link
 from hosted.identity import AuthRequestError, IdentityError, PasswordRejected, SupabaseIdentity
 from hosted.passwords import MAX_LENGTH, MIN_LENGTH, password_error
-from hosted.resumes import prepare, resume_view, review_saved, save_draft, update_draft, workspace
+from hosted.resumes import prepare, resume_view, review_saved, save_draft, set_baseline, update_draft, workspace
 from hosted.store import Account, Run, database, private_owner
 
 
@@ -139,7 +139,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     register_resume_tools(mcp, resume_identity,
                           lambda owner, run_id, offset, include: review_saved(sessions, owner, run_id, offset, include),
-                          revise, share)
+                          revise, share, lambda owner, rid, rev, clear: set_baseline(sessions, owner, rid, rev, clear))
 
     async def download(request):
         result = await run_in_threadpool(download_file, sessions, seal, config.callbacks,
@@ -706,7 +706,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                             '<p><a href="/" target="_blank" rel="noopener">Open billing</a></p>')
             callback = next(url for url, name in config.callbacks.items() if name == client)
             return page(title, f'<p>{client} can read matched evidence, create and review resumes including contact details, '
-                        f'edit and approve drafts, and create download links. Anyone with a link can download '
+                        f'edit and approve drafts, set a default resume and create download links. Anyone with a link can download '
                         f'that file for up to five minutes. {access}</p>'
                         f'<p>Only continue if you started this connection. Return address <code>{escape(callback)}</code></p>'
                         + form("/connect/client", csrf, hidden + '<input type="hidden" name="manage" value="yes"><input type="hidden" name="allow" value="yes">', "Allow " + client)

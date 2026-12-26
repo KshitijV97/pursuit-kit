@@ -18,6 +18,12 @@ Hosted `prepare_resume` returns a drafting guide and up to four suggested projec
 
 Review `layout.pdf_pages`, `break_before` and `room_for_more_evidence` after submitting or editing. The space estimate prompts a check for missing achievements. Shorten overflow before approving. Word uses the same suggested section break, though fonts and pagination can vary by editor.
 
+## Choose a baseline
+
+Ask Codex to make a specific approved resume your default. The hosted `set_resume_baseline` tool pins its ID and revision until you select another approved resume or clear the current one. Approval alone never replaces it. Use `get_resume` without arguments to check the current choice.
+
+New drafts inherit the approved contact details, active skills and preferred page break when it fits. Write the summary, experience and projects for the posting. Edit individual drafts normally. If a skill source changes, restore its evidence or clear the baseline before drafting again. Clearing returns to the profile defaults and leaves saved documents intact.
+
 ## Review a hosted resume in chat
 
 After upgrading, reconnect once to authorize access to saved resumes, including contact details, editing, approval and downloads. For native Codex, run `codex mcp login pursuit-kit-hosted` and open a fresh session. For the updated desktop harness, sign in again through its private dialog. Existing grants retain their original permissions until you reconnect.
@@ -74,7 +80,7 @@ Start Claude Code in that checkout. Open `/mcp`, select `pursuit-kit-hosted` and
 ### Check both connections
 
 - Approve only a connection you initiated. Verify the client and port on the consent page. Authorize each client independently with the same Pursuit Kit account.
-- Ask each client to call `open_workspace` from `pursuit-kit-hosted`. Expect the same HTTPS workspace and distinct client labels. Check that both show eleven tools.
+- Ask each client to call `open_workspace` from `pursuit-kit-hosted`. Expect the same HTTPS workspace and distinct client labels. Check that both show twelve tools.
 - Call `review_career` in both clients without making edits. The revision should agree when no one is editing. The active client writes each resume. The connector reports zero additional provider calls and does not measure the client's tokens or cost.
 - If the server rejects registration, check the ports, CLI version and canonical MCP URL. If a port is busy, release it or change both the client and server settings. For an expired request, restart authentication in the client. Disconnect individual clients from the workspace to revoke grants.
 - Local and hosted connections may coexist. Ask for the server by name to avoid mixing profiles.
@@ -125,7 +131,7 @@ First [deploy the hosted pilot](run-hosted-pilot.md). Sign in, complete test che
 | [Gemini.google.com](https://support.google.com/gemini/answer/17209137) | Google currently requires an eligible US personal account, age 18+, English and history on. Set `GEMINI_REDIRECT_URI` to the [exact Google production callback](https://developers.google.com/connected-apps/mcp/oauth) for the integration. Leave it empty to disable Gemini if you cannot confirm the callback. Add the custom app using the hosted URL. |
 | [OpenCode Desktop](https://opencode.ai/docs/mcp-servers/) | Replace the local server entry with [the remote example](../opencode.remote.example.json), substitute the host, then run `opencode mcp auth pursuit-kit`. Use the same fixed loopback port in OpenCode and `OPENCODE_REDIRECT_URI`. |
 
-Never use wildcard callbacks. Check the app name and return address on the consent screen. Revoke individual registrations from the workspace. A successful connection should list eleven tools. Test with synthetic data before importing personal notes. Live account and regional availability need to be checked independently.
+Never use wildcard callbacks. Check the app name and return address on the consent screen. Revoke individual registrations from the workspace. A successful connection should list twelve tools. Test with synthetic data before importing personal notes. Live account and regional availability need to be checked independently.
 
 ## Career review tools
 
