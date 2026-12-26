@@ -172,13 +172,13 @@ def main():
     number = os.getenv("MVP_PROJECT_NUMBER", "")
     owner = os.getenv("MVP_PROJECT_OWNER", "")
     if not (number.isdecimal() and owner and os.getenv("GH_TOKEN")):
-        raise SystemExit("Project reporting needs MVP_PROJECT_NUMBER and the MVP_PROJECT_TOKEN Actions secret. See docs/testing.md.")
+        raise SystemExit("Project reporting needs MVP_PROJECT_NUMBER and the MVP_PROJECT_TOKEN Actions secret. See the internal testing guide in your project vault.")
     try:
         update_project(owner, int(number), report, args.run_url)
     except RuntimeError as exc:
-        raise SystemExit(f"Could not update GitHub Projects. {exc} See docs/testing.md.") from None
+        raise SystemExit(f"Could not update GitHub Projects. {exc} See the internal testing guide in your project vault.") from None
     except (OSError, subprocess.SubprocessError, KeyError, ValueError) as exc:
-        raise SystemExit(f"Could not update GitHub Projects ({type(exc).__name__}). See docs/testing.md.") from None
+        raise SystemExit(f"Could not update GitHub Projects ({type(exc).__name__}). See the internal testing guide in your project vault.") from None
     print(f"Updated {len(report)} acceptance results in GitHub Projects.")
 
 
