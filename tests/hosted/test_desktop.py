@@ -212,7 +212,7 @@ class StdioHarness(unittest.IsolatedAsyncioTestCase):
             async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
                 await session.initialize()
                 tools = {t.name: t for t in (await session.list_tools()).tools}
-                self.assertEqual(len(tools), 13)
+                self.assertEqual(len(tools), 14)
                 self.assertIn("submit_resume", tools)
                 for name in ("start_onboarding", "onboarding_status"):
                     self.assertFalse(tools[name].inputSchema["additionalProperties"])

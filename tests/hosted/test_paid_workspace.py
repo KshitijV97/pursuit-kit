@@ -390,7 +390,7 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
                 self.assertEqual(self.client.post("/token", data=refresh).status_code, 400)
                 self.assertEqual(self.rpc(token, "tools/list", {}).status_code, 401)
                 token = rotated.json()["access_token"]
-                self.assertEqual(len(self.rpc(token, "tools/list", {}).json()["result"]["tools"]), 11)
+                self.assertEqual(len(self.rpc(token, "tools/list", {}).json()["result"]["tools"]), 12)
             clients[name] = (client_id, token)
 
         def call(name, tool, **args):
@@ -533,6 +533,45 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
         self.assertTrue(approved["approved"])
         call("update_resume", **key, revision=2, contact=header, error=True)
 
+    def test_account_resume_baseline(self):
+        call, _, _ = self.codex_tools({**PROFILE, "career": PROFILE["career"] + "\n# Skills\n- Python testing."})
+        args = dict(job_description=JOB, role_label="Engineering", bullets=OUTPUT["bullets"])
+        first = call("submit_resume", **args)
+        key = dict(run_id=first["run_id"])
+        call("set_resume_baseline", **key, revision=0, confirm=True, error=True)
+        original = call("get_resume", **key)
+        skill = next(b for b in original["bullets"] if b["section"] == "Skills")
+        call("update_resume", **key, revision=0, contact={"contact": "new@example.test"},
+             edits=[dict(index=skill["index"], text="Python")])
+        call("approve_resume", **key, revision=1, confirm=True)
+        ref = dict(**key, revision=2)
+        call("set_resume_baseline", **ref, confirm=False, error=True)
+        call("set_resume_baseline", **key, revision=1, confirm=True, error=True)
+        call("set_resume_baseline", run_id="another", revision=2, confirm=True, error=True)
+        call("set_resume_baseline", **ref, confirm=True)
+        self.assertTrue(call("get_resume", **key)["is_baseline"])
+        self.assertIn("Skills", call("prepare_resume", job_description=JOB)["local_sections"])
+        second = call("submit_resume", **args)
+        self.assertNotIn("new@example.test", str(second))
+        view = call("get_resume", run_id=second["run_id"])
+        self.assertEqual(view["contact"]["contact"], "new@example.test")
+        self.assertEqual(view["derived_from"], ref)
+        self.assertEqual([b["text"] for b in view["bullets"] if b["section"] == "Skills"], ["Python"])
+        self.assertEqual(view["layout"]["pdf_pages"], 1)
+        call("approve_resume", run_id=second["run_id"], revision=0, confirm=True)
+        self.assertEqual(call("get_resume")["baseline"], ref)
+        new = dict(run_id=second["run_id"], revision=1)
+        call("set_resume_baseline", **new, confirm=True)
+        call("set_resume_baseline", **ref, confirm=True, clear=True, error=True)
+        with self.sessions.begin() as db:
+            account = db.get(Account, OWNER)
+            account.profile = {**account.profile, "career": PROFILE["career"]}
+        call("submit_resume", **args, error=True)
+        call("set_resume_baseline", **new, confirm=True, clear=True)
+        self.assertIsNone(call("get_resume")["baseline"])
+        self.assertEqual(call("get_resume", **key)["revision"], 2)
+        self.assertFalse(call("prepare_resume", job_description=JOB)["uses_baseline"])
+
     def test_layout_does_not_pad_or_truncate(self):
         from hosted.layout import measure
         bullet = {"section": "Experience", "source": {"heading": "Engineer"}, "text": "Built services. " * 16}
@@ -597,6 +636,10 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
         word = Document(BytesIO(resume_word(run)))
         breaks = [p.text for p in word.paragraphs if p.paragraph_format.page_break_before]
         self.assertEqual(breaks, ["Projects"])
+        call("set_resume_baseline", **key, revision=2, confirm=True)
+        child = call("submit_resume", **args, bullets=[summary] + body)
+        self.assertEqual(child["layout"]["break_before"], "Projects")
+        self.assertEqual(child["layout"]["pdf_pages"], 2)
 
     def test_codex_resume_lifecycle(self):
         from io import BytesIO
@@ -724,7 +767,7 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
         listed = self.rpc(bearer, "tools/list", {}).json()["result"]["tools"]
         self.assertEqual({tool["name"] for tool in listed}, {"review_career", "import_career", "resolve_career", "compare_career",
                                                             "prepare_resume", "submit_resume", "open_workspace",
-                                                            "get_resume", "update_resume", "approve_resume", "export_resume"})
+                                                            "get_resume", "update_resume", "approve_resume", "export_resume", "set_resume_baseline"})
 
         def invoke(name, **args):
             result = self.rpc(bearer, "tools/call", {"name": name, "arguments": args}).json()["result"]
@@ -733,6 +776,7 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
             return result
 
         self.assertTrue(invoke("get_resume")["isError"])  # Original draft-only consent
+        self.assertTrue(invoke("set_resume_baseline", run_id="draft", revision=1, confirm=True)["isError"])
         self.assertTrue(invoke("review_career")["isError"])
         html = self.client.get("/profile").text
         version = re.search(r'name="version" value="([^"]+)"', html).group(1)

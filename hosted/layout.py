@@ -94,7 +94,8 @@ def build(run, compact, boundary=None, *, balance=False):
             options = [(abs(total - 2 * heights[i]), section) for section, i in starts.items()
                        if max(heights[i], total - heights[i]) <= limit - 4]
             if options:
-                boundary = min(options)[1]
+                preferred = run.get("preferred_break")
+                boundary = preferred if any(s == preferred for _, s in options) else min(options)[1]
     if boundary in starts:
         story.insert(starts[boundary], PageBreak())
 

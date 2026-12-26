@@ -63,7 +63,7 @@ class Bridge:
         # Reuse only the tool schemas. Execution always goes to the authenticated host.
         schemas = FastMCP("Pursuit Kit")
         register_tools(schemas, None, None, None, None, None)
-        register_resume_tools(schemas, None, None, None, None)
+        register_resume_tools(schemas, None, None, None, None, None)
         remote = {tool.name: tool for tool in await schemas.list_tools()}
 
         @server.list_tools()

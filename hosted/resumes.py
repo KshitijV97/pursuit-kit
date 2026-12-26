@@ -46,12 +46,57 @@ def review_inputs(profile, job):
     return brief, ranked, local, sections, pool[:EVIDENCE_LIMIT], projects, [r for r in notes if confirmed_note(r)]
 
 
+def approved_source(db, owner, ref):
+    row = db.scalar(select(Run).where(Run.owner == owner, Run.id == ref["run_id"]))
+    if not row or not row.document["approved"] or row.document["revision"] != ref["revision"]:
+        raise UserError("Choose an approved resume and its current revision.")
+    return row.document
+
+
+def set_baseline(sessions, owner, run_id, revision, clear):
+    ref = {"run_id": run_id, "revision": revision}
+    with sessions.begin() as db:
+        account = workspace(db, owner, paid=True, locked=True)
+        profile = dict(account.profile)
+        if clear:
+            if profile.get("resumeBaseline") != ref:
+                raise UserError("Choose the current baseline to clear it.")
+            profile.pop("resumeBaseline")
+        else:
+            source = approved_source(db, owner, ref)
+            notes = career.review(profile.get("career", ""), profile.get("review", {}))[1]
+            check_current_evidence({"bullets": [b for b in active_bullets(source) if b["section"] == "Skills"]}, notes)
+            profile["resumeBaseline"] = ref
+        account.profile = profile
+        return {"baseline": profile.get("resumeBaseline")}
+
+
+def defaults(db, owner, profile, ranked):
+    ref = profile.get("resumeBaseline")
+    if not ref:
+        return None, []
+    source = approved_source(db, owner, ref)
+    current = {reuse_identity(r): r for r in ranked if section_for_source(r) == "Skills"}
+    skills = []
+    for bullet in active_bullets(source):
+        if bullet["section"] == "Skills":
+            note = current.get(reuse_identity(bullet["source"]))
+            if not note:
+                raise UserError("A baseline skill has changed. Update its evidence or replace or clear the baseline.")
+            skills.append({**bullet, "source": note})
+    return source, skills
+
+
 def prepare(sessions, owner, job):
     with sessions() as session:
         profile = workspace(session, owner, paid=True).profile
         brief, ranked, _, sections, candidates, projects, _ = review_inputs(profile, job)
-        return {"drafting_guide": GUIDE, "project_shortlist": projects,
-                "requirements": display_job_brief(brief, ranked), "local_sections": sorted(sections - {"Skills"}),
+        source, skills = defaults(session, owner, profile, ranked)
+        guide = GUIDE.format(skills="Omit Skills. Your approved skills are included automatically." if skills
+                             else "Use concise Skills bullets from the supplied skill notes when useful.")
+        return {"drafting_guide": guide, "project_shortlist": projects,
+                "baseline_skill_count": len(skills), "uses_baseline": bool(source),
+                "requirements": display_job_brief(brief, ranked), "local_sections": sorted(sections if skills else sections - {"Skills"}),
                 "evidence": [{**row, "section": section_for_source(row)} for row in candidates]}
 
 
@@ -59,11 +104,15 @@ def save_draft(sessions, owner, job, label, bullets, compute=None):
     with sessions.begin() as session:
         profile = workspace(session, owner, paid=True, locked=True).profile
         brief, ranked, local, sections, candidates, _, notes = review_inputs(profile, job)
+        source, skills = defaults(session, owner, profile, ranked)
+        if skills:
+            local = skills + [b for b in local if b["section"] != "Skills"]
+            sections.add("Skills")
         summary = summary_rows([b for b in bullets if b["section"] == "Summary"], candidates)
         bullets = [b for b in bullets if b["section"] != "Summary"]
         if len(bullets) > MAX_BULLETS:
             raise UserError(f"Submit at most {MAX_BULLETS} body bullets.")
-        if summary:
+        if summary and not skills:
             sections.discard("Skills")
         issues = []
         try:
@@ -72,7 +121,7 @@ def save_draft(sessions, owner, job, label, bullets, compute=None):
             drafted, issues = exc.valid, exc.issues
         matched = {key for requirement in brief if requirement["status"] == "direct"
                    for key in requirement["evidenceIds"]}
-        if summary:
+        if summary or source:
             # A client outline is deliberate. Do not inject unrelated hackathons or raw project notes.
             chosen = {b["section"] for b in drafted}
             rows = drafted + [b for b in local if b["section"] not in chosen]
@@ -89,7 +138,11 @@ def save_draft(sessions, owner, job, label, bullets, compute=None):
                "contact": {key: profile.get(key, "") for key in PROFILE_FIELDS},
                "label": text(label, 120, "Role label") or "Resume draft", "approved": False,
                "bullets": attach_project_details(rows, notes), "issues": issues, "compute": compute or {}}
-        if summary:
+        if source:
+            run["contact"] = dict(source["contact"])
+            run["baseline"] = profile["resumeBaseline"]
+            run["preferred_break"] = source.get("layout", {}).get("break_before")
+        if summary or source:
             run["layout"] = measure(run)
         session.add(Run(id=identifier, owner=owner, document=run))
         return run
@@ -214,6 +267,8 @@ def review_saved(sessions, owner, run_id, offset, include_sources=False):
             if not row:
                 raise UserError("Resume not found.")
             result = resume_view(row.document)
+            result["is_baseline"] = account.profile.get("resumeBaseline") == {"run_id": run_id, "revision": result["revision"]}
+            result["derived_from"] = row.document.get("baseline")
             if include_sources:
                 result["sources"] = [{"evidence_id": r["id"], "section": section_for_source(r),
                                       "heading": r["heading"], "evidence": r["evidence"]}
@@ -224,6 +279,6 @@ def review_saved(sessions, owner, run_id, offset, include_sources=False):
             Run.id, doc["label"].as_string(), doc["revision"].as_integer(), doc["approved"].as_boolean(),
             doc["created_at"].as_integer()).order_by(doc["created_at"].as_integer().desc().nulls_last(),
                                                     Run.id).offset(offset).limit(21)).all()
-        return {"resumes": [{"run_id": i, "label": label, "revision": rev, "approved": approved,
+        return {"baseline": account.profile.get("resumeBaseline"), "resumes": [{"run_id": i, "label": label, "revision": rev, "approved": approved,
                              "created_at": created} for i, label, rev, approved, created in rows[:20]],
                 "next_offset": offset + 20 if len(rows) > 20 else None}
