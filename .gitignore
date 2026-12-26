@@ -12,3 +12,23 @@ test-results/
 # Locally installed agent skills and their generated lockfile
 /.agents/skills/
 /skills-lock.json
+
+# >>> vault-context (private docs live in Obsidian)
+/.github/copilot-instructions.md
+/AGENTS.md
+/CLAUDE.md
+/docs/README.md
+/docs/ai-clients.md
+/docs/architecture.md
+/docs/chat-first-workflow.md
+/docs/desktop-onboarding.md
+/docs/handoff.md
+/docs/hosted-billing.md
+/docs/reference.md
+/docs/resume-quality-roadmap.md
+/docs/roadmap.md
+/docs/run-hosted-pilot.md
+/docs/system.md
+/docs/testing.md
+/docs/user-guide.md
+# <<< vault-context
