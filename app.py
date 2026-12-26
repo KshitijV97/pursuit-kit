@@ -418,9 +418,13 @@ def project_metadata(record):
     return PROJECT_METADATA.fullmatch(record["evidence"]) if section_for_source(record) in PROJECT_SECTIONS else None
 
 
-def draft_eligible(record):
-    return not project_metadata(record) and not re.search(
+def confirmed_note(record):
+    return not re.search(
         r"\[(?:confirm|verify|unverified|do not claim)\]", record["evidence"], re.I)
+
+
+def draft_eligible(record):
+    return not project_metadata(record) and confirmed_note(record)
 
 
 def project_details(records):
@@ -480,7 +484,7 @@ def ordered_resume_bullets(bullets):
         section, heading = bullet["section"], bullet["source"]["heading"]
         index = group_order.setdefault((section, heading), len(group_order))
         end, start = experience_dates(heading) if section == "Experience" else (0, 0)
-        return (SECTIONS.index(section), -end, -start, index)
+        return (-1 if section == "Summary" else SECTIONS.index(section), -end, -start, index)
 
     return sorted(bullets, key=key)
 
@@ -1105,7 +1109,8 @@ def display_job_brief(brief, records):
 def resume_groups(run):
     groups = {}
     for bullet in ordered_resume_bullets(active_bullets(run)):
-        groups.setdefault(bullet["section"], {}).setdefault(bullet["source"]["heading"], []).append(bullet)
+        heading = "" if bullet["section"] == "Summary" else bullet["source"]["heading"]
+        groups.setdefault(bullet["section"], {}).setdefault(heading, []).append(bullet)
     return groups
 
 
@@ -1123,7 +1128,7 @@ def resume_word(run):
         except UserError:
             return ""
 
-    return render_docx(run["contact"], resume_groups(run), permitted_link)
+    return render_docx(run["contact"], resume_groups(run), permitted_link, run.get("layout"))
 
 
 def resume_html(run):

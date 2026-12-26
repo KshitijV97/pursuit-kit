@@ -31,22 +31,36 @@ def add_bullet(document, wording, safe_link):
     paragraph.add_run(wording[last:])
 
 
-def render_docx(profile, groups, safe_link):
+def render_docx(profile, groups, safe_link, layout=None):
     document = Document()
     page = document.sections[0]
     page.page_width, page.page_height = Inches(8.5), Inches(11)
     page.top_margin = page.bottom_margin = Inches(0.65)
     page.left_margin = page.right_margin = Inches(0.65)
+    compact = layout and layout["compact"]
+    if layout:
+        footer = page.footer.paragraphs[0]
+        footer.alignment = 2
+        footer.add_run("Page ")
+        field = OxmlElement("w:fldSimple")
+        field.set(qn("w:instr"), "PAGE")
+        footer._p.append(field)
     for name, size, before, after in (
         ("Normal", 11, 0, 3), ("Title", 22, 0, 3), ("Heading 1", 13, 8, 2),
         ("Heading 2", 11, 4, 1), ("List Bullet", 11, 0, 3),
     ):
         style = document.styles[name]
+        if layout and size == 11:
+            size = 10 if compact else 10.5
         style.font.name, style.font.size = "Arial", Pt(size)
         style.font.color.rgb = RGBColor.from_string("111111")
         form = style.paragraph_format
         form.space_before, form.space_after = Pt(before), Pt(after)
         form.line_spacing = 1.13
+        if layout:
+            style.font.color.rgb = RGBColor.from_string("155889" if name == "Heading 1" else "152942")
+            form.line_spacing = Pt(size * (1.19 if compact else 1.24))
+            form.space_after = Pt(min(after, 2) if compact else after)
         form.keep_together = True
         form.keep_with_next = name in ("Title", "Heading 1", "Heading 2")
     document.styles["Title"].font.bold = True
@@ -65,7 +79,9 @@ def render_docx(profile, groups, safe_link):
             add_link(contact, url, label)
             has_contact = True
     for section, entries in groups.items():
-        document.add_heading(section, level=1)
+        section_heading = document.add_heading(section, level=1)
+        if layout and section == layout["break_before"]:
+            section_heading.paragraph_format.page_break_before = True
         for heading, bullets in entries.items():
             title = (bullets[0].get("display_title") or heading).replace(" — ", " · ")
             links = bullets[0].get("project_links", [])
@@ -77,7 +93,11 @@ def render_docx(profile, groups, safe_link):
                 else:
                     paragraph.add_run(title)
             repositories = [link for link in links if link["url"] != website and safe_link(link["url"])]
-            if repositories:
+            if repositories and layout and title:
+                for link in repositories:
+                    paragraph.add_run("  ·  ")
+                    add_link(paragraph, link["url"], link["label"])
+            elif repositories:
                 paragraph = document.add_paragraph()
                 paragraph.paragraph_format.keep_with_next = True
                 for i, link in enumerate(repositories):

@@ -533,6 +533,71 @@ class HostedAcceptance(HostedClientMixin, unittest.TestCase):
         self.assertTrue(approved["approved"])
         call("update_resume", **key, revision=2, contact=header, error=True)
 
+    def test_layout_does_not_pad_or_truncate(self):
+        from hosted.layout import measure
+        bullet = {"section": "Experience", "source": {"heading": "Engineer"}, "text": "Built services. " * 16}
+        run = {"contact": PROFILE, "bullets": [bullet]}
+        self.assertEqual(measure(run)["pdf_pages"], 1)
+        overflow = measure({**run, "bullets": [bullet] * 60})
+        self.assertTrue(overflow["compact"])
+        self.assertGreater(overflow["pdf_pages"], 2)
+        self.assertTrue(overflow["warning"])
+
+    def test_cited_outline_and_balanced_exports(self):
+        from io import BytesIO
+        from docx import Document
+        from pypdf import PdfReader
+        from app import resume_word
+        from hosted.exports import render_pdf
+
+        notes = "# Work experience"
+        for team in ("Billing", "Operations", "Analytics"):
+            notes += f"\n## Engineer at {team}"
+            for task in ("batch processing", "reporting", "monitoring", "recovery"):
+                notes += (f"\n- Built Python services for {task} in {team} and added integration tests "
+                          "to detect schema changes before releasing updates to customers.")
+        notes += "\n# Projects\n## Prototype (design stage)\n- Planned a Python service."
+        for tool in ("Scheduler", "Importer", "Dashboard", "Profiler"):
+            notes += (f"\n## {tool}\n- Repository: https://github.com/example/{tool}"
+                      f"\n- Built {tool} in Python to process data from independent services and detect invalid "
+                      "records before publishing daily reports for the support team."
+                      f"\n- Added integration tests to {tool} to reproduce failures in scheduled jobs and "
+                      "check that retrying an interrupted import preserves existing records.")
+        notes += ("\n# Skills\n- Python and automated testing.\n# Education\n## Example University"
+                  "\n- Bachelor of Engineering.\n# Hackathons\n## Game\n- Built a game.")
+        call, _, _ = self.codex_tools({**PROFILE, "career": notes})
+        prep = call("prepare_resume", job_description=JOB)
+        self.assertEqual(len(prep["project_shortlist"]), 4)
+        self.assertNotIn("Prototype", str(prep["project_shortlist"]))
+        ids = {i for p in prep["project_shortlist"] for i in p["evidence_ids"]}
+        body = [dict(section=r["section"], id=r["id"], source_excerpt=r["evidence"], text=r["evidence"])
+                for r in prep["evidence"] if r["section"] in ("Experience", "Skills") or r["id"] in ids]
+        summary = dict(next(b for b in body if b["section"] == "Experience"), section="Summary",
+                       text="Engineer building Python services and integration tests.")
+        args = dict(job_description=JOB, role_label="Platform")
+        for bad in ([dict(summary, id="unknown")], [dict(summary, text="Built 999 services.")], [summary]*3):
+            call("submit_resume", **args, bullets=bad + body, error=True)
+        draft = call("submit_resume", **args, bullets=[summary] + body)
+        self.assertEqual(draft["flagged"], 0)
+        self.assertTrue(draft["layout"]["room_for_more_evidence"])
+        self.assertEqual(draft["layout"]["pdf_pages"], 2)
+        self.assertEqual(draft["layout"]["break_before"], "Projects")
+        self.assertNotIn("Hackathons", str(draft["preview"]))
+        key = dict(run_id=draft["run_id"])
+        revised = call("update_resume", **key, revision=0, edits=[dict(index=0, text="Python services engineer.")])
+        self.assertEqual(revised["bullets"][0]["section"], "Summary")
+        call("approve_resume", **key, revision=1, confirm=True)
+        with self.sessions() as db:
+            run = db.get(Run, key["run_id"]).document
+        pdf = PdfReader(BytesIO(render_pdf(run)))
+        self.assertEqual(len(pdf.pages), revised["layout"]["pdf_pages"])
+        self.assertIn("Python services engineer.", pdf.pages[0].extract_text())
+        self.assertTrue(pdf.pages[1].extract_text().strip().startswith("Page 2\nProjects"))
+        self.assertIn("GitHub", pdf.pages[1].extract_text())
+        word = Document(BytesIO(resume_word(run)))
+        breaks = [p.text for p in word.paragraphs if p.paragraph_format.page_break_before]
+        self.assertEqual(breaks, ["Projects"])
+
     def test_codex_resume_lifecycle(self):
         from io import BytesIO
         from docx import Document

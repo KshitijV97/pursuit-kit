@@ -7,11 +7,13 @@ import career
 from sqlalchemy import select
 
 from app import (
-    DraftEvidenceError, PROFILE_FIELDS, UserError, active_bullets, attach_project_details,
-    check_current_evidence, complete_core_sections, display_job_brief, draft_eligible, editor_wording,
+    DraftEvidenceError, MAX_BULLETS, PROFILE_FIELDS, UserError, active_bullets, attach_project_details,
+    check_current_evidence, complete_core_sections, confirmed_note, display_job_brief, draft_eligible, editor_wording,
     evidence, model_evidence, ordered_resume_bullets, profile_sections, reuse_identity, safe_link, section_for_source, text, validate_draft,
 )
-from job_match import match_job
+from job_match import EVIDENCE_LIMIT, match_job
+from hosted.drafting import GUIDE, shortlist, summary_rows
+from hosted.layout import measure
 from hosted.store import Account, Run
 
 
@@ -26,29 +28,43 @@ def review_inputs(profile, job):
     job = text(job, 36000, "Job description")
     if len(job) < 20:
         raise UserError("Paste the job duties and qualifications first.")
-    records = [item for item in evidence(career.review(profile.get("career", ""), profile.get("review", {}))[1])
-               if draft_eligible(item) and section_for_source(item)]
+    notes = evidence(career.review(profile.get("career", ""), profile.get("review", {}))[1])
+    records = [item for item in notes if draft_eligible(item) and section_for_source(item)]
     if not profile.get("name") or not records:
         raise UserError("Save your name and career notes on the website first.")
     brief, ranked = match_job(job, records)
     local = profile_sections(ranked)
     sections = {row["section"] for row in local}
-    candidates = model_evidence([row for row in ranked if section_for_source(row) not in sections], brief)
-    return brief, ranked, local, sections, candidates
+    projects = shortlist(job, ranked)
+    priority = {key for project in projects for key in project["evidence_ids"]}
+    priority.update(row["source"]["id"] for row in local)
+    # Keep the experience pool broad, even for postings with many matching projects.
+    for section, count in (("Skills", 6), ("Experience", 14)):
+        priority.update([r["id"] for r in ranked if section_for_source(r) == section][:count])
+    pool = [r for r in ranked if r["id"] in priority]
+    pool.extend(r for r in model_evidence(ranked, brief) if r["id"] not in priority)
+    return brief, ranked, local, sections, pool[:EVIDENCE_LIMIT], projects, [r for r in notes if confirmed_note(r)]
 
 
 def prepare(sessions, owner, job):
     with sessions() as session:
         profile = workspace(session, owner, paid=True).profile
-        brief, ranked, _, sections, candidates = review_inputs(profile, job)
-        return {"requirements": display_job_brief(brief, ranked), "local_sections": sorted(sections),
+        brief, ranked, _, sections, candidates, projects, _ = review_inputs(profile, job)
+        return {"drafting_guide": GUIDE, "project_shortlist": projects,
+                "requirements": display_job_brief(brief, ranked), "local_sections": sorted(sections - {"Skills"}),
                 "evidence": [{**row, "section": section_for_source(row)} for row in candidates]}
 
 
 def save_draft(sessions, owner, job, label, bullets, compute=None):
     with sessions.begin() as session:
         profile = workspace(session, owner, paid=True, locked=True).profile
-        brief, ranked, local, sections, candidates = review_inputs(profile, job)
+        brief, ranked, local, sections, candidates, _, notes = review_inputs(profile, job)
+        summary = summary_rows([b for b in bullets if b["section"] == "Summary"], candidates)
+        bullets = [b for b in bullets if b["section"] != "Summary"]
+        if len(bullets) > MAX_BULLETS:
+            raise UserError(f"Submit at most {MAX_BULLETS} body bullets.")
+        if summary:
+            sections.discard("Skills")
         issues = []
         try:
             drafted = validate_draft({"bullets": bullets}, candidates, allow_empty=bool(local), local_sections=sections)
@@ -56,7 +72,15 @@ def save_draft(sessions, owner, job, label, bullets, compute=None):
             drafted, issues = exc.valid, exc.issues
         matched = {key for requirement in brief if requirement["status"] == "direct"
                    for key in requirement["evidenceIds"]}
-        rows = complete_core_sections(drafted + local, ranked, job, allow_incomplete=bool(issues), matched_ids=matched)
+        if summary:
+            # A client outline is deliberate. Do not inject unrelated hackathons or raw project notes.
+            chosen = {b["section"] for b in drafted}
+            rows = drafted + [b for b in local if b["section"] not in chosen]
+            if not rows and not issues:
+                raise UserError("Include resume content beyond the summary.")
+            rows = summary + ordered_resume_bullets(rows)
+        else:
+            rows = complete_core_sections(drafted + local, ranked, job, allow_incomplete=bool(issues), matched_ids=matched)
         for row in rows:
             separator = " · " if row["section"] == "Skills" else ", "
             row["text"] = row["text"].replace(" — ", separator)
@@ -64,7 +88,9 @@ def save_draft(sessions, owner, job, label, bullets, compute=None):
         run = {"id": identifier, "created_at": int(time()), "revision": 0,
                "contact": {key: profile.get(key, "") for key in PROFILE_FIELDS},
                "label": text(label, 120, "Role label") or "Resume draft", "approved": False,
-               "bullets": attach_project_details(rows, ranked), "issues": issues, "compute": compute or {}}
+               "bullets": attach_project_details(rows, notes), "issues": issues, "compute": compute or {}}
+        if summary:
+            run["layout"] = measure(run)
         session.add(Run(id=identifier, owner=owner, document=run))
         return run
 
@@ -119,7 +145,7 @@ def update_draft(sessions, owner, run_id, revision, edits, discard, approve, *, 
         if run["approved"] or revision != str(run["revision"]):
             raise UserError("This draft changed. Reopen it before saving or approving.")
         if approve:
-            if run["issues"] or not active_bullets(run):
+            if run["issues"] or not any(b["section"] != "Summary" for b in active_bullets(run)):
                 raise UserError("Resolve the flagged proposals and keep at least one bullet before approving.")
             check_current_evidence(run, career.review(profile.get("career", ""), profile.get("review", {}))[1])
             row.document = {**run, "approved": True, "revision": run["revision"] + 1}
@@ -159,16 +185,19 @@ def update_draft(sessions, owner, run_id, revision, edits, discard, approve, *, 
                           if not b.get("removed") and b["section"] in ("Skills", "Projects")]
             if len(set(identities)) != len(identities):
                 raise UserError("Use each skill or project source only once.")
-        row.document = {**run, "contact": header, "bullets": revised, "issues": [] if discard else run["issues"],
-                        "revision": run["revision"] + 1}
-        return row.document
+        updated = {**run, "contact": header, "bullets": revised, "issues": [] if discard else run["issues"],
+                   "revision": run["revision"] + 1}
+        if "layout" in run:
+            updated["layout"] = measure(updated)
+        row.document = updated
+        return updated
 
 
 def resume_view(run):
     """Indices address stored bullets even when print order differs or a bullet is hidden."""
     bullets = [{**b, "index": i} for i, b in enumerate(run["bullets"])]
     return {"run_id": run["id"], "label": run["label"], "revision": run["revision"],
-            "approved": run["approved"], "contact": run["contact"], "issues": run["issues"],
+            "layout": run.get("layout"), "approved": run["approved"], "contact": run["contact"], "issues": run["issues"],
             "bullets": [{"index": b["index"], "section": b["section"], "heading": b["source"]["heading"],
                          "title": b.get("display_title"), "links": b.get("project_links", []),
                          "text": b["text"], "removed": b.get("removed", False),
