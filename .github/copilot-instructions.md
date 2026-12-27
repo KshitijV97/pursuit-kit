@@ -1,0 +1,1 @@
+For changes that go into a pull request, read and follow the pull request instructions in [AGENTS.md](../AGENTS.md). Use the [PR template](pull_request_template.md) and reconcile the title and description with the full branch diff before opening or updating the PR.

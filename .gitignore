@@ -14,9 +14,6 @@ test-results/
 /skills-lock.json
 
 # >>> vault-context (private docs live in Obsidian)
-/.github/copilot-instructions.md
-/AGENTS.md
-/CLAUDE.md
 /docs/README.md
 /docs/ai-clients.md
 /docs/architecture.md
