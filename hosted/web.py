@@ -74,7 +74,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     identity = identity or SupabaseIdentity(config)
     billing = None if config.owner_id or config.public_google else billing or StripeBilling(config)
     connector = WorkspaceOAuth(sessions, config)
-    seal = Fernet(config.cookie_key.encode())
+    # Render generates standard Base64. Fernet expects the URL-safe alphabet.
+    seal = Fernet(config.cookie_key.replace("+", "-").replace("/", "_").encode())
     secure = config.origin.startswith("https:")
     cookie = "__Host-pursuit" if secure else "pursuit-local"
     mcp = FastMCP("Pursuit Kit", instructions=INSTRUCTIONS, stateless_http=True, json_response=True,

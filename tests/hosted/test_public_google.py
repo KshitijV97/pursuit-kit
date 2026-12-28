@@ -1,3 +1,4 @@
+import base64
 from dataclasses import replace
 from io import BytesIO
 import json
@@ -7,7 +8,6 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile
 
-from cryptography.fernet import Fernet
 from starlette.testclient import TestClient
 
 from hosted.config import Settings
@@ -42,7 +42,7 @@ class GoogleIdentity:
 class PublicGoogle(HostedClientMixin, unittest.TestCase):
     def setUp(self):
         self.settings = Settings(ORIGIN, "sqlite://", "https://example.supabase.co", "test",
-                                 Fernet.generate_key().decode(), "", "", "", public_google=True,
+                                 base64.b64encode(b"\xfb\xff" + os.urandom(30)).decode(), "", "", "", public_google=True,
                                  gemini_redirect="https://oauth-redirect.googleusercontent.com/r/example")
         self.sessions = database("sqlite://")
         self.identity = GoogleIdentity()

@@ -18,4 +18,4 @@ services:
       - key: SUPABASE_PUBLISHABLE_KEY
         sync: false
       - key: HOSTED_COOKIE_KEY
-        sync: false
+        generateValue: true
