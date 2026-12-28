@@ -8,6 +8,10 @@ Pursuit Kit turns your career notes and a job description into a tailored softwa
 
 ## Use your own AI chat
 
+**Public Google signup** · On an open deployment, visit `https://YOUR-HOST/connect` for client setup. Connect through Codex, Antigravity, OpenCode, Claude Code or an eligible web chat. Sign in with Google to create a free workspace. [Client instructions, plugin packages and deployment](docs/public-google.md).
+
+**Private deployment**
+
 **Codex** · [Connect with built-in OAuth](docs/ai-clients.md#hosted-codex). Invited users can create an account, confirm their email and verify MFA during the first connection.
 
 **Mac users** · [Sign up, verify MFA and connect from Codex or Claude Code without a browser](docs/desktop-onboarding.md).

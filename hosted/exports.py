@@ -32,7 +32,7 @@ def download_link(sessions, seal, origin, token, run_id, revision, fmt):
             "expires_at": min(int(time()) + LIFETIME, token.expires_at)}
 
 
-def download_file(sessions, seal, callbacks, ticket):
+def download_file(sessions, seal, client_for, ticket):
     try:
         payload = json.loads(seal.decrypt_at_time(ticket.encode(), ttl=LIFETIME, current_time=int(time())))
     except (InvalidToken, ValueError):
@@ -45,7 +45,7 @@ def download_file(sessions, seal, callbacks, ticket):
         if not grant or grant.access_until <= time():
             return None
         client = db.get(OAuthClient, grant.client_id)
-        if not client or client.configuration["redirect_uris"][0] not in callbacks:
+        if not client or not client_for(client.configuration["redirect_uris"][0]):
             return None
         try:
             run = approved(db, grant.owner, run_id, revision)

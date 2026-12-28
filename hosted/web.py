@@ -31,8 +31,9 @@ from hosted.billing import BillingError, StripeBilling
 from hosted.config import Settings
 from hosted.connector import WorkspaceOAuth, SCOPE, SCOPES
 from hosted.exports import MIME, download_file, download_link
-from hosted.identity import AuthRequestError, IdentityError, PasswordRejected, SupabaseIdentity
+from hosted.identity import AuthRequestError, IdentityError, PasswordRejected, SupabaseIdentity, verify_google_session
 from hosted.passwords import MAX_LENGTH, MIN_LENGTH, password_error
+from hosted.plugins import plugin_archive
 from hosted.resumes import prepare, resume_view, review_saved, save_draft, set_baseline, update_draft, workspace
 from hosted.store import Account, Run, database, private_owner
 
@@ -58,7 +59,7 @@ class SecurityHeaders:
                                       # Keep Origin on same-site form POSTs without sharing URLs externally.
                                       (b"referrer-policy", b"same-origin"),
                                       (b"x-content-type-options", b"nosniff"),
-                                      (b"content-security-policy", self.policy)]
+                                      (b"content-security-policy", self.policy + scope.get("callback_origin", b""))]
             await send(message)
         await self.app(scope, receive, send_headers)
 
@@ -69,9 +70,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     config = settings or Settings.from_env()
     hostname = urlsplit(config.origin).hostname
     sessions = sessions or database(config.db_url)
-    sessions.configure(info={"owner_id": config.owner_id})
+    sessions.configure(info={"owner_id": config.owner_id, "public_google": config.public_google})
     identity = identity or SupabaseIdentity(config)
-    billing = None if config.owner_id else billing or StripeBilling(config)
+    billing = None if config.owner_id or config.public_google else billing or StripeBilling(config)
     connector = WorkspaceOAuth(sessions, config)
     seal = Fernet(config.cookie_key.encode())
     secure = config.origin.startswith("https:")
@@ -142,7 +143,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                           revise, share, lambda owner, rid, rev, clear: set_baseline(sessions, owner, rid, rev, clear))
 
     async def download(request):
-        result = await run_in_threadpool(download_file, sessions, seal, config.callbacks,
+        result = await run_in_threadpool(download_file, sessions, seal, config.client_for,
                                          request.path_params["ticket"])
         if result is None:
             raise HTTPException(404, "Download unavailable. Request a fresh link in your connected app.")
@@ -206,14 +207,14 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     async def subject(request, fail=True):
         session = read_cookie(request)
-        if session.get("stage") == "signed_in":
+        if session.get("stage") == ("google_signed_in" if config.public_google else "signed_in"):
             try:
-                claims = await run_in_threadpool(identity.claims, session["token"])
+                claims = await run_in_threadpool(identity.claims, session["token"], not config.public_google)
                 return checked_owner(claims)
             except (IdentityError, KeyError, ValueError):
                 pass
         if fail:
-            raise HTTPException(401, "Sign in with your authenticator to continue.")
+            raise HTTPException(401, "Sign in with Google to continue." if config.public_google else "Sign in with your authenticator to continue.")
         return None
 
     def pending_client(handle):
@@ -232,13 +233,18 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         if not owner:
             signup = ('<a class="button secondary" href="/sign-up">Create account</a>'
                       if config.owner_id == "signup" else "")
+            actions = '<a class="button" href="/sign-in">Sign in</a>' + signup
+            if config.public_google:
+                actions = ('<a class="button" href="/sign-in">Continue with Google</a>'
+                           '<a class="button secondary" href="/connect">Connect your AI client</a>'
+                           '<p>Free signup. Your first sign-in creates your own private workspace.</p>')
             return page("Pursuit Kit", """
                 <section class="welcome">
                   <div><span class="kicker">Career workspace</span>
                     <h2>One career.<br>Many resumes.</h2>
                     <p>Bring your notes, LinkedIn excerpts and past resumes together.
                     Draft in your AI chat, then review the source behind each bullet.</p>
-                    <div class="actions"><a class="button" href="/sign-in">Sign in</a>""" + signup + """</div>
+                    <div class="actions">""" + actions + """</div>
                   </div>
                   <div class="folio" aria-hidden="true">
                     <div class="sheet"><b>Experience</b><i></i><i></i><i></i>
@@ -249,7 +255,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         csrf = read_cookie(request)["csrf"]
         with sessions() as db:
             account = workspace(db, owner)
-            if config.owner_id and not account.profile.get("career") and not account.profile.get("name") and not request.query_params.get("skip"):
+            if not billing and not account.profile.get("career") and not account.profile.get("name") and not request.query_params.get("skip"):
                 return page("Welcome to Pursuit Kit", """
                     <section class="panel"><h2>1. Start with your career notes</h2>
                     <p>Open your profile, enter your contact details and replace the sample notes. Save your profile before comparing sources.</p>
@@ -279,13 +285,14 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         connections = "".join(form("/connect/disconnect", csrf,
             f'<input type="hidden" name="client" value="{escape(identifier)}">', "Disconnect " + name)
             for identifier, name in connector.connections(owner).items())
-        return page("Your workspace", ('<p>Private workspace</p>' if config.owner_id else '<p>Stripe test mode. No real charges.</p>') + billing_forms
+        return page("Your workspace", ('<p>Private workspace</p>' if not billing else '<p>Stripe test mode. No real charges.</p>') + billing_forms
                     + ('<p>Paid test access is active.</p>' if paid and billing else '')
                     + '<div class="dashboard"><section class="panel"><h2>Resume history</h2>'
                     + '<ul class="records">' + (history or '<li>Draft a resume in your AI chat to see it here.</li>') + '</ul></section>'
                     + '<aside class="panel"><h2>Career profile</h2><p>Update your notes and review conflicting sources.</p>'
                     + '<a class="button" href="/profile">Career profile</a></aside></div>'
                     + '<section class="panel"><h2>Connected apps</h2>'
+                    + ('<a href="/connect">Connect another AI client</a>' if config.public_google else '')
                     + (f'<p>MCP connector URL <code>{escape(connector.resource)}</code></p>'
                        + '<details><summary>Available callbacks</summary><p>' + escape(", ".join(config.callbacks.values())) + '</p></details>'
                        + '<p>Your chat handles AI work. Enable career editing in Career profile to compare sources.</p>'
@@ -296,6 +303,10 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     def sign_in_form(csrf, handle, email="", error=None):
         client = pending_client(handle)
+        if config.public_google:
+            return access(f"Connect {client}" if client else "Sign in to Pursuit Kit",
+                          '<p>Sign in or create a free, private workspace with your Google account.</p>'
+                          '<a class="button" href="/auth/google">Continue with Google</a>')
         google = ('<a class="button secondary" href="/auth/google">Continue with Google</a>'
                   '<p class="divider">or use email</p>' if config.google_login else "")
         links = ""
@@ -349,7 +360,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         return result["access_token"]
 
     async def google_login(request):
-        if not config.google_login:
+        if not (config.google_login or config.public_google):
             raise HTTPException(404)
         verifier, params = pkce()
         params.update(provider="google", redirect_to=config.origin + "/auth/google/callback")
@@ -406,6 +417,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         if recovery:
             return write_cookie(RedirectResponse("/reset-password/finish", 303),
                                 {"csrf": token_urlsafe(24), "stage": "recovery_verified", "token": upgraded})
+        return finish_login(owner, upgraded, state)
+
+    def finish_login(owner, token, state):
         try:
             with sessions.begin() as db:
                 if not db.get(Account, owner):
@@ -421,12 +435,13 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         else:
             response = RedirectResponse("/connect/client?request=" + quote(handle) if handle else "/", 303)
         return write_cookie(response,
-                            {"csrf": token_urlsafe(24), "stage": "signed_in", "token": upgraded})
+                            {"csrf": token_urlsafe(24), "token": token,
+                             "stage": "google_signed_in" if config.public_google else "signed_in"})
 
     async def sign_out(request):
         await fields(request)
         state = read_cookie(request)
-        if state.get("stage") == "signed_in":
+        if state.get("stage") in ("signed_in", "google_signed_in"):
             try:
                 await run_in_threadpool(identity.call, "POST", "/logout?scope=local", None, state["token"])
             except IdentityError:
@@ -561,7 +576,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     async def auth_callback(request):
         state = read_cookie(request)
         google = request.url.path == "/auth/google/callback"
-        enabled = config.google_login if google else config.recovery_email
+        enabled = (config.public_google or config.google_login) if google else config.recovery_email
         code = request.query_params.get("code", "")
         if not enabled:
             raise HTTPException(404)
@@ -586,7 +601,11 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             return page("This link is no longer valid",
                 '<p>Use your most recent password email. Each link works once.</p>'
                 '<a class="button" href="/reset-password">Request a new link</a>', 400, compact=True)
-        checked_owner(await run_in_threadpool(identity.claims, token, False))
+        claims = await run_in_threadpool(identity.claims, token, False)
+        owner = checked_owner(claims)
+        if config.public_google and google:
+            await run_in_threadpool(verify_google_session, identity, token, claims)
+            return finish_login(owner, token, state)
         return write_cookie(RedirectResponse("/authenticator", 303),
                             {"csrf": token_urlsafe(24), "stage": "challenge" if google else "recovery_challenge",
                              "token": token, "handle": state.get("handle", "")})
@@ -683,11 +702,26 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             return Response("Try delivery again", status_code=503)
         return Response(status_code=204)
 
+    async def plugin(request):
+        client = request.path_params["client"]
+        content = plugin_archive(config.origin, client)
+        if not content:
+            raise HTTPException(404)
+        return Response(content, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="pursuit-kit-{client}.zip"'})
+
+    async def connect_guide(request):
+        guide = (ROOT / "static" / "connect.html").read_text()
+        gemini = ("Open Connected Apps, choose Add a custom app and enter the server URL."
+                  if config.gemini_redirect else "This server has no Gemini callback configured yet.")
+        return page("Connect Pursuit Kit", guide.replace("{gemini}", gemini).replace("{endpoint}", escape(connector.resource)))
+
     async def consent(request):
         owner = await subject(request, fail=False)
         if request.method == "GET":
             handle = request.query_params.get("request", "")
-            client = pending_client(handle)
+            callback = connector.pending_redirect(handle) if 0 < len(handle) < 100 else None
+            client = config.client_for(callback or "")
             if not client:
                 raise HTTPException(400, "This connection expired. Start again from your AI client.")
             if not owner:
@@ -697,6 +731,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             with sessions() as db:
                 account = workspace(db, owner)
                 paid = account.paid
+                first = config.public_google and not account.profile
                 access = ("Career editing is enabled. This client can read notes and imported excerpts, "
                           "replace sources and save decisions." if account.profile.get("allowCareerTools")
                           else "Full career access is off. You can enable it in Career profile.")
@@ -704,18 +739,38 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             if not paid:
                 return page(title, '<p>Activate paid test access first, then return to this page.</p>'
                             '<p><a href="/" target="_blank" rel="noopener">Open billing</a></p>')
-            callback = next(url for url, name in config.callbacks.items() if name == client)
+            if callback not in config.callbacks:
+                # Limit the extra form-action origin to this registration's validated loopback port.
+                request.scope["callback_origin"] = (" http://" + urlsplit(callback).netloc).encode()
+            setup = ""
+            if first:
+                access = ""
+                setup = ('<fieldset><legend>Start your career profile</legend>'
+                           '<label>Resume name<input name="name" required maxlength="250" autocomplete="name"></label>'
+                           '<label>Contact line (optional)<input name="contact" maxlength="250"></label>'
+                           '<label><input type="checkbox" name="tools" value="yes"> Let connected apps read all career '
+                           'notes and excerpts, import sources and save decisions</label>'
+                           '<p>Enable this to import a resume in chat. You can also add notes on the website '
+                           'and change this permission in Career profile.</p></fieldset>')
             return page(title, f'<p>{client} can read matched evidence, create and review resumes including contact details, '
                         f'edit and approve drafts, set a default resume and create download links. Anyone with a link can download '
                         f'that file for up to five minutes. {access}</p>'
                         f'<p>Only continue if you started this connection. Return address <code>{escape(callback)}</code></p>'
-                        + form("/connect/client", csrf, hidden + '<input type="hidden" name="manage" value="yes"><input type="hidden" name="allow" value="yes">', "Allow " + client)
+                        + form("/connect/client", csrf, hidden + setup + '<input type="hidden" name="manage" value="yes"><input type="hidden" name="allow" value="yes">', "Allow " + client)
                         + form("/connect/client", csrf, hidden, "Deny"))
         if not owner:
-            raise HTTPException(401, "Sign in and verify with your authenticator first.")
+            raise HTTPException(401, "Sign in before connecting your client.")
         data = await fields(request)
-        target = await run_in_threadpool(connector.consent, data.get("request", ""), owner, data.get("allow") == "yes",
-                                             data.get("manage") == "yes")
+        allow = data.get("allow") == "yes"
+        profile = None
+        if config.public_google and allow and "name" in data:
+            name = text(data["name"], 250, "Name")
+            if not name:
+                raise UserError("Enter a name for your resume.")
+            profile = {"name": name, "contact": text(data.get("contact", ""), 250, "Contact"),
+                       "career": "", "allowCareerTools": data.get("tools") == "yes"}
+        target = await run_in_threadpool(connector.consent, data.get("request", ""), owner, allow,
+                                         data.get("manage") == "yes", profile)
         return RedirectResponse(target, 303)
 
     async def disconnect(request):
@@ -819,24 +874,34 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                     '<p><a href="/">Return to your workspace</a></p>', status)
 
     mcp_app = mcp.streamable_http_app()
+    # Some clients start OAuth discovery at the origin instead of the /mcp resource.
+    discovery = "/.well-known/oauth-protected-resource"
+    metadata = next(route for route in mcp_app.routes if route.path == discovery + "/mcp")
+    mcp_app.routes.append(Route(discovery, metadata.endpoint, methods=metadata.methods))
 
     @asynccontextmanager
     async def lifespan(_app):
         async with mcp.session_manager.run():
             yield
 
-    return Starlette(routes=[
-        Route("/", home), Route("/sign-in", sign_in, methods=["GET", "POST"]),
+    account_routes = [
+        Route("/sign-in", sign_in), Route("/sign-up", sign_in), Route("/connect", connect_guide),
+        Route("/plugins/{client}.zip", plugin),
+    ] if config.public_google else [
+        Route("/sign-in", sign_in, methods=["GET", "POST"]),
         Route("/authenticator", authenticator, methods=["GET", "POST"]),
-        Route("/sign-out", sign_out, methods=["POST"]),
         Route("/reset-password", reset_password, methods=["GET", "POST"]),
         Route("/sign-up", sign_up, methods=["GET", "POST"]),
         Route("/sign-up/confirmed", confirmed),
         Route("/reset-password/callback/{ticket}", auth_callback),
         Route("/activate", reset_password, methods=["GET", "POST"]),
         Route("/reset-password/callback", auth_callback),
-        Route("/auth/google", google_login), Route("/auth/google/callback", auth_callback),
         Route("/reset-password/finish", recovery_finish, methods=["GET", "POST"]),
+    ]
+    return Starlette(routes=[
+        Route("/", home), *account_routes,
+        Route("/auth/google", google_login), Route("/auth/google/callback", auth_callback),
+        Route("/sign-out", sign_out, methods=["POST"]),
         Route("/career.js", asset), Route("/career", career_request, methods=["POST"]),
         Route("/profile", profile, methods=["GET", "POST"]),
         *([Route("/billing/checkout", subscribe, methods=["POST"]), Route("/billing/portal", portal, methods=["POST"]),

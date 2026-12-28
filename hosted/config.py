@@ -28,6 +28,12 @@ class Settings:
     google_login: bool = False
     codex_callback_port: int = 19877
     claude_code_callback_port: int = 19878
+    public_google: bool = False
+
+    def __post_init__(self):
+        if self.public_google and (self.owner_id or self.owner_email or self.recovery_email
+                                   or self.stripe_key or self.stripe_price or self.stripe_webhook):
+            raise RuntimeError("Use a separate public Google deployment without owner, recovery or Stripe settings.")
 
     @staticmethod
     def codex_callback(origin, port):
@@ -61,12 +67,28 @@ class Settings:
             raise RuntimeError("Choose distinct unprivileged ports for OpenCode, Codex and Claude Code.")
         entries = {self.codex_redirect: "Codex", self.claude_code_redirect: "Claude Code",
                    self.claude_redirect: "Claude", self.chatgpt_redirect: "ChatGPT",
-                   self.opencode_redirect: "OpenCode"}
+                   self.opencode_redirect: "OpenCode",
+                   "https://antigravity.google/oauth-callback": "Antigravity",
+                   "https://antigravity.google.com/oauth/callback": "Antigravity Remote"}
         if self.gemini_redirect:
             entries[self.gemini_redirect] = "Gemini"
-        if len(entries) != 5 + bool(self.gemini_redirect):
+        if len(entries) != 7 + bool(self.gemini_redirect):
             raise RuntimeError("Each connector needs a distinct callback.")
         return entries
+
+    def client_for(self, redirect):
+        """Public desktop clients choose a port at registration. The grant still pins the full URI."""
+        known = self.callbacks.get(redirect)
+        if known or not self.public_google:
+            return known
+        match = re.fullmatch(r"http://(127\.0\.0\.1|localhost):([1-9][0-9]{0,4})(/callback(?:/[\w-]+)?)", redirect)
+        if not match or not 1024 <= int(match[2]) <= 65535:
+            return None
+        if match[1] == "localhost":
+            return "Claude Code" if match[3] == "/callback" else None
+        if redirect == self.codex_callback(self.origin, int(match[2])):
+            return "Codex"
+        return "OpenCode" if match[3] == "/callback" else None
 
     @classmethod
     def from_env(cls):
@@ -75,12 +97,13 @@ class Settings:
         values = {key: environ.get(key, "") for key in keys}
         values["PUBLIC_URL"] = values["PUBLIC_URL"] or environ.get("RENDER_EXTERNAL_URL", "")
         owner = environ.get("PURSUIT_OWNER_ID", "").strip()
+        public = environ.get("PURSUIT_PUBLIC_GOOGLE") == "true"
         email = environ.get("PURSUIT_OWNER_EMAIL", "").strip().lower()
         if bool(owner) != bool(email) or (email and not re.fullmatch(r"[^@\s]+@[^@\s]+", email)):
             raise RuntimeError("Configure both PURSUIT_OWNER_ID and PURSUIT_OWNER_EMAIL for private access.")
         if owner and owner != "signup":
             owner = str(UUID(owner))
-        missing = [key for key, value in values.items() if not value and not (owner and key.startswith("STRIPE_"))]
+        missing = [key for key, value in values.items() if not value and not ((owner or public) and key.startswith("STRIPE_"))]
         if missing:
             raise RuntimeError("Set hosted configuration: " + ", ".join(missing))
         def callback_port(key, default):
@@ -93,7 +116,7 @@ class Settings:
                        owner_id=owner, owner_email=email,
                        codex_callback_port=callback_port("CODEX_CALLBACK_PORT", cls.codex_callback_port),
                        claude_code_callback_port=callback_port("CLAUDE_CODE_CALLBACK_PORT", cls.claude_code_callback_port),
-                       google_login=environ.get("GOOGLE_LOGIN_ENABLED") == "true",
+                       public_google=public, google_login=public or environ.get("GOOGLE_LOGIN_ENABLED") == "true",
                        claude_redirect=environ.get("CLAUDE_REDIRECT_URI", "https://claude.ai/api/mcp/auth_callback"),
                        chatgpt_redirect=environ.get("CHATGPT_REDIRECT_URI") or cls.chatgpt_redirect,
                        gemini_redirect=environ.get("GEMINI_REDIRECT_URI", ""),
@@ -106,9 +129,9 @@ class Settings:
             raise RuntimeError("PUBLIC_URL requires HTTPS outside localhost.")
         if origin.scheme == "https" and not settings.db_url.startswith(("postgresql://", "postgresql+psycopg://")):
             raise RuntimeError("Public deployments require persistent Postgres storage.")
-        if not owner and not settings.stripe_key.startswith(("sk_test_", "rk_test_")):
+        if not (owner or public) and not settings.stripe_key.startswith(("sk_test_", "rk_test_")):
             raise RuntimeError("Use a Stripe test-mode key.")
-        if not owner and not (settings.stripe_price.startswith("price_") and settings.stripe_webhook.startswith("whsec_")):
+        if not (owner or public) and not (settings.stripe_price.startswith("price_") and settings.stripe_webhook.startswith("whsec_")):
             raise RuntimeError("Set a Stripe price ID and test webhook signing secret.")
         if not settings.supabase_url.startswith("https://") or settings.supabase_url.endswith("/"):
             raise RuntimeError("SUPABASE_URL must be the Supabase HTTPS origin without a trailing slash.")

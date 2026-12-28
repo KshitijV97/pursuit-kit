@@ -1,0 +1,21 @@
+# Create a new service and Supabase project for open signup.
+services:
+  - type: web
+    name: pursuit-kit-public
+    runtime: python
+    plan: free
+    buildCommand: python -m pip install -r requirements-hosted.txt
+    startCommand: uvicorn hosted.web:create_app --factory --host 0.0.0.0 --port $PORT --no-access-log
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.12
+      - key: PURSUIT_PUBLIC_GOOGLE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: HOSTED_COOKIE_KEY
+        sync: false

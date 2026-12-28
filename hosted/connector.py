@@ -29,13 +29,13 @@ class WorkspaceOAuth:
     def __init__(self, sessions, settings):
         self.sessions = sessions
         self.settings = settings
-        self.callbacks = settings.callbacks
+        self.client_for = settings.client_for
         self.resource = settings.origin + "/mcp"
 
     async def get_client(self, client_id):
         with self.sessions() as db:
             row = db.get(OAuthClient, client_id)
-            if not row or row.configuration["redirect_uris"][0] not in self.callbacks:
+            if not row or not self.client_for(row.configuration["redirect_uris"][0]):
                 return None
             return OAuthClientInformationFull.model_validate(row.configuration)
 
@@ -44,10 +44,10 @@ class WorkspaceOAuth:
             row = db.get(OAuthClient, client_id)
             if not row:
                 return None
-            return self.callbacks.get(row.configuration["redirect_uris"][0])
+            return self.client_for(row.configuration["redirect_uris"][0])
 
     async def register_client(self, client_info):
-        if len(client_info.redirect_uris or []) != 1 or str(client_info.redirect_uris[0]) not in self.callbacks:
+        if len(client_info.redirect_uris or []) != 1 or not self.client_for(str(client_info.redirect_uris[0])):
             raise RegistrationError("invalid_redirect_uri", "Register one exact configured client callback.")
         with self.sessions.begin() as db:
             db.add(OAuthClient(id=client_info.client_id, configuration=client_info.model_dump(mode="json")))
@@ -55,7 +55,7 @@ class WorkspaceOAuth:
     async def authorize(self, client, params: AuthorizationParams):
         if params.resource not in (None, self.resource):
             raise AuthorizeError("invalid_request", "Choose the Pursuit Kit MCP resource.")
-        if str(params.redirect_uri) not in self.callbacks or params.redirect_uri not in client.redirect_uris:
+        if not self.client_for(str(params.redirect_uri)) or params.redirect_uri not in client.redirect_uris:
             raise AuthorizeError("invalid_request", "Use the registered callback.")
         if params.scopes and (SCOPE not in params.scopes or not set(params.scopes).issubset(SCOPES)):
             raise AuthorizeError("invalid_scope", "Request resume and optionally offline_access.")
@@ -68,20 +68,23 @@ class WorkspaceOAuth:
                                  data={"client_id": client.client_id, "params": params.model_dump(mode="json")}))
         return construct_redirect_uri(self.settings.origin + "/connect/client", request=handle)
 
-    def pending(self, handle):
+    def pending_redirect(self, handle):
         with self.sessions() as db:
             row = db.get(Authorization, digest(handle))
             if row and row.expires > time() and "params" in row.data:
-                return self.callbacks.get(row.data["params"]["redirect_uri"])
+                return row.data["params"]["redirect_uri"]
             return None
 
-    def consent(self, handle, user_id, allow, manage=False):
+    def pending(self, handle):
+        return self.client_for(self.pending_redirect(handle) or "")
+
+    def consent(self, handle, user_id, allow, manage=False, initial_profile=None):
         with self.sessions.begin() as db:
             row = db.get(Authorization, digest(handle), with_for_update=True)
             if not row or row.expires <= time() or "params" not in row.data:
                 raise UserError("This connection request expired. Restart from your AI client.")
             params = AuthorizationParams.model_validate(row.data["params"])
-            if str(params.redirect_uri) not in self.callbacks:
+            if not self.client_for(str(params.redirect_uri)):
                 raise UserError("This callback is no longer enabled.")
             if not allow:
                 db.delete(row)
@@ -89,6 +92,10 @@ class WorkspaceOAuth:
             account = db.get(Account, user_id, with_for_update=True)
             if not account or not account.paid:
                 raise UserError("Activate your Pursuit Kit test subscription before connecting a client.")
+            if initial_profile is not None:
+                if account.profile:
+                    raise UserError("Your profile changed. Reopen the connection before saving.")
+                account.profile = initial_profile
             code = ("manage." if manage else "") + token_urlsafe(32)
             expiry = int(time()) + 120
             issued = AuthorizationCode(code=code, client_id=row.data["client_id"], subject=user_id,
@@ -156,7 +163,7 @@ class WorkspaceOAuth:
             row = db.get(Grant, digest(token))
             if row and row.access_until > time() and (not self.settings.owner_id or row.owner == private_owner(db, self.settings.owner_id)):
                 client = db.get(OAuthClient, row.client_id)
-                if not client or client.configuration["redirect_uris"][0] not in self.callbacks:
+                if not client or not self.client_for(client.configuration["redirect_uris"][0]):
                     return None
                 return AccessToken(token=token, client_id=row.client_id, subject=row.owner, scopes=[SCOPE],
                                    expires_at=row.access_until, resource=self.resource)
@@ -175,7 +182,7 @@ class WorkspaceOAuth:
             rows = db.execute(select(Grant.client_id, OAuthClient.configuration).join(
                 OAuthClient, OAuthClient.id == Grant.client_id).where(
                     Grant.owner == owner, Grant.refresh_until > time()))
-            return {client_id: self.callbacks.get(data["redirect_uris"][0], "Disabled client")
+            return {client_id: self.client_for(data["redirect_uris"][0]) or "Disabled client"
                     for client_id, data in rows}
 
     def disconnect(self, owner, client_id=None):
