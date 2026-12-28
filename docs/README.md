@@ -25,7 +25,7 @@ Start with the outcome you want. The first four guides describe the current impl
 | Identity | Trusted processes on your computer | Invited account, email confirmation, authenticator, per-client consent |
 | Drafting | Client model via MCP or manual handoff. Optional OpenCode Go from the local UI | Client model via remote MCP |
 | Career sources | Markdown notes, excerpts and local reference files | Profile and source excerpts |
-| Review | Local browser, history and editable copies | Authenticated review page and account history |
-| Exports | Approved Word and browser print to PDF | Approved Word and browser print to PDF |
+| Review | Local browser, history and editable copies | Chat or authenticated review page and account history |
+| Exports | Approved Word and browser print to PDF | Browser export or temporary PDF and Word links in chat |
 
 There is no automatic sync between these columns. Reusing the same client name or email does not move data. To work against one hosted profile, use the same account and a supported remote connector in each client.

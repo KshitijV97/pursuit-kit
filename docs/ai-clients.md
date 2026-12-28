@@ -14,9 +14,9 @@ The model needs access to the files you provide in the chat. LinkedIn snapshots 
 
 Use two pages when supported by relevant evidence, unless the posting or applicant specifies a different length. Give priority to ownership, technical decisions and outcomes in production. Use the remaining space for distinct projects, skills and education.
 
-Hosted `prepare_resume` returns a drafting guide and up to four suggested projects with evidence IDs. Choose the best matches. Submit one or two `Summary` bullets before the body. Cite one exact note per point, even when reusing a source from the body. Describe relevant experience first and connect it to the target role when supported. The summary opts into the selected outline. Education and omitted skills come from the profile. Older clients without a summary retain automatic section completion.
+Hosted `prepare_resume` returns a drafting guide and up to four suggested projects with evidence IDs. Choose the best matches. Submit one or two `Summary` bullets before the body. Cite one exact note per point, even when reusing a source from the body. Describe relevant experience first and connect it to the target role when supported. The summary opts into the selected outline. Education and omitted skills come from the profile. Without a summary or a pinned baseline, older clients retain automatic section completion.
 
-Review `layout.pdf_pages`, `break_before` and `room_for_more_evidence` after submitting or editing. The space estimate prompts a check for missing achievements. Shorten overflow before approving. Word uses the same suggested section break, though fonts and pagination can vary by editor.
+When the draft includes a summary or uses a baseline, review `layout.pdf_pages`, `break_before` and `room_for_more_evidence` after submitting or editing. The space estimate prompts a check for missing achievements. Shorten overflow before approving. Word uses the same suggested section break, though fonts and pagination can vary by editor.
 
 ## Choose a baseline
 

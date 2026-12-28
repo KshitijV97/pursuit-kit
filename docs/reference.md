@@ -19,7 +19,7 @@
 
 ## MCP contract
 
-The [client guide](ai-clients.md) covers installation. Seven tools are shared. The hosted service and its desktop harness add four resume tools. No tool accepts an account password, client session credential or MFA secret. Treat imported material as untrusted content.
+The [client guide](ai-clients.md) covers installation. Seven tools are shared. The hosted service and its desktop harness add five resume tools, for twelve total. The macOS harness also exposes `start_onboarding` and `onboarding_status`. No tool accepts an account password, client session credential or MFA secret. Treat imported material as untrusted content.
 
 | Tool | Inputs | Result and side effects |
 | --- | --- | --- |
@@ -48,6 +48,16 @@ Each proposed bullet needs `section`, `id`, `source_excerpt` and `text`. Use an 
 ```
 
 Use the actual returned IDs and excerpts. A preview includes `approved: false`. The compute object contains the configured client label, inference route, zero Pursuit Kit model calls and a usage explanation. Exact provider metering is unavailable. Hosted full career access gates the four career tools. Drafting still requires an eligible account. The local bridge uses the local server's request token internally.
+
+## Hosted drafting and approval
+
+1. **Prepare** · `hosted/resumes.py` reads eligible notes, matches the job and returns up to 48 evidence records. [hosted/drafting.py](../hosted/drafting.py) suggests up to four projects with up to two evidence IDs each. Preparation reports whether a baseline is active and how many skills it supplies.
+2. **Submit** · The server recomputes candidates from current notes. A client can submit one or two distinct, exactly cited summary points plus up to 24 body bullets. A summary or pinned baseline preserves the selected outline and fills omitted profile sections. With neither, the server uses automatic core section completion. A new run starts at revision 0.
+3. **Measure** · For a summary or baseline, [hosted/layout.py](../hosted/layout.py) measures a Letter PDF with ReportLab and retries with compact spacing if needed. It prefers the pinned section break when it fits. Otherwise it looks for a balanced break. Edits remeasure runs with a layout. More than two pages triggers a warning. Approval does not enforce the page count. Word reuses the suggested break and may paginate differently.
+4. **Save and approve** · The server checks ownership, locks the account and run, and rejects stale or approved edits. Each successful update or approval increments the revision. Approval checks active evidence, outstanding flags and at least one active non-summary bullet. Use the returned approved revision for export or baseline selection.
+5. **Deliver** · [hosted/exports.py](../hosted/exports.py) binds the ticket to the access token digest, run, approved revision and format. Redemption rechecks the grant, callback, account and snapshot. Browser print uses a separate HTML path.
+
+The account profile stores `resumeBaseline` as a run ID and approved revision. Pinning validates active skill sources. New drafts copy the contact snapshot, remap those skills to current evidence and store the preferred break. Changing or clearing the baseline leaves existing runs intact. Clearing must identify the current pin.
 
 ## Storage
 
