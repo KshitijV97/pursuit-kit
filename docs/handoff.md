@@ -6,7 +6,8 @@ What you need to continue work on Pursuit Kit, by hand or with a coding agent.
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements-hosted.txt -r requirements-test.txt
+.venv/bin/python -m pip install -r requirements-hosted.txt -r requirements-test.txt -r requirements-dev.txt
+.venv/bin/pre-commit install
 .venv/bin/python -m playwright install chromium
 .venv/bin/python -m unittest discover -s tests -t .
 ```
@@ -45,7 +46,7 @@ See the [architecture](architecture.md) for how these fit together.
 
 ## Before you open a pull request
 
-1. Run the [tests](testing.md).
+1. Run the [tests](testing.md) and keep the [pre-commit hooks](testing.md#pre-commit-hooks) installed.
 2. Follow the pull request steps in [AGENTS.md](../AGENTS.md) and fill in the [template](../.github/pull_request_template.md).
 3. Deploy only from `main`, using the [release steps](deployment.md#day-to-day-operation).
 

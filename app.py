@@ -313,7 +313,7 @@ def fetch_job(url):
         ip = next((address for address in ips if address.version == 4), ips[0])
         conn = http.client.HTTPSConnection(parts.hostname, timeout=8)
         # Connect to the exact address we checked. TLS still verifies the original hostname.
-        conn._create_connection = lambda _target, timeout, source: socket.create_connection(
+        conn._create_connection = lambda _target, timeout, source, ip=ip: socket.create_connection(
             (str(ip), 443), timeout, source
         )
         target = (parts.path or "/") + ("?" + parts.query if parts.query else "")

@@ -1,5 +1,4 @@
 """Test the shell installer without touching real clients or credentials."""
-import os
 from pathlib import Path
 import shutil
 import subprocess

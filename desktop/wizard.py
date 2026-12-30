@@ -193,7 +193,7 @@ class CredentialsPanel(Panel):
                 self.password.selectAll()
                 self.reveal_error(self.password)
                 if not self.exec():
-                    raise Cancelled
+                    raise Cancelled from None
 
 
 def verify_mail(flow, recovery=False):

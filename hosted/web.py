@@ -8,7 +8,6 @@ from chat_tools import CAREER_ACCESS_HELP, INSTRUCTIONS, preview, register_resum
 import json
 import os
 from secrets import compare_digest, token_urlsafe
-from time import time
 from urllib.parse import quote, urlencode
 from uuid import UUID
 

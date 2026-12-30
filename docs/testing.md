@@ -29,6 +29,32 @@ On Linux, add `--with-deps` to the last command if browser libraries are missing
 
 The desktop window tests are skipped unless you also install `requirements-harness.txt`.
 
+## Pre-commit hooks
+
+These run on every commit and stop it when something is wrong. Set them up once per clone:
+
+```sh
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/pre-commit install
+```
+
+| Hook | What it protects |
+| --- | --- |
+| **File checks** | Trailing spaces, file endings, YAML and JSON syntax, merge markers, clashing names, and files over 500 KB |
+| **Ruff** | Likely Python bugs, such as unused imports and undefined names. It doesn't reformat code. Rules are in [`ruff.toml`](../ruff.toml). |
+| **Gitleaks** and private key check | Keys and tokens in your staged changes |
+| **Private files** | Blocks `.pursuit-kit/`, `.env` files and personal notes, even if you force-add them |
+| **Docs links** | Broken links between pages, using [`scripts/check_docs.py`](../scripts/check_docs.py). It doesn't check websites. |
+| **Unit tests** | Runs when Python, shell or browser files change |
+
+The first run downloads the tools and takes longer. To check the whole repository at any time:
+
+```sh
+.venv/bin/pre-commit run --all-files
+```
+
+Some hooks fix the file for you and still stop the commit. Review the change, stage it and commit again. CI runs the same hooks except Gitleaks, which only reads staged changes, so install the hooks to get that protection.
+
 ## What runs in CI
 
 ```mermaid
@@ -43,7 +69,7 @@ flowchart LR
 
 | Check | What it does | Blocks merging |
 | --- | --- | :---: |
-| **Lint, types, tests and build** | Checks Python syntax, then runs the unit and hosted tests. The name is older than its contents: no linter or type checker runs yet. | Yes |
+| **Lint, types, tests and build** | Runs the pre-commit hooks except Gitleaks, checks Python syntax, then runs the unit and hosted tests. Despite the name, no type checker runs yet. | Yes |
 | **Regression gate** | Runs the sanity suite | Yes |
 | **MVP regression** | Runs every acceptance criterion and reports each result | No |
 
