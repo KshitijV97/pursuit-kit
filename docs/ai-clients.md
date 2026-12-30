@@ -7,6 +7,7 @@ Your AI client reads your evidence and writes the resume. Pursuit Kit finds the 
 | You have | Use |
 | --- | --- |
 | A Google account | [Public service](#public-service) |
+| A workspace with open email signup | [Mac harness](desktop-onboarding.md) or [browser authorization](#private-workspace) |
 | An invitation to a private workspace | [Private workspace](#private-workspace) |
 | The local app | [Local app](#local-app) |
 | A client that can't connect | [Copy files by hand](#copy-files-by-hand) |
@@ -68,7 +69,7 @@ Use the same Google account in every client to share one workspace.
 
 ## Private workspace
 
-Private servers accept one invited email address and require an authenticator app. They also use fixed return ports for coding clients. Replace `YOUR-HOST` with the address from your operator.
+These instructions also apply to servers with open email registration. Choose **Create your account** during authorization, verify your email in the same browser and complete authenticator setup. Private servers accept only the invited address. Both setups use fixed return ports for coding clients. Replace `YOUR-HOST` with the address from your operator.
 
 > [!TIP]
 > On a Mac, [desktop onboarding](desktop-onboarding.md) can handle signup in a private window instead of the website.

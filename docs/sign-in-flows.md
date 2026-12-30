@@ -11,6 +11,7 @@ There are two separate kinds of access:
 
 | Deployment | Who can join | Sign-in |
 | --- | --- | --- |
+| **Open email signup** | Anyone who confirms their email | Password and authenticator code |
 | **Public** | Anyone with a verified Google account | Google |
 | **Private** | One invited person | Email and password, or Google if enabled, plus an authenticator code |
 | **Paid test pilot** | Users the operator created | The same as private |

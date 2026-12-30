@@ -168,6 +168,9 @@ dialog::backdrop { background: #14284e75; backdrop-filter: blur(5px); }
 .kicker { background: transparent; color: var(--accent); padding: 0; text-transform: uppercase; letter-spacing: .14em; }
 .welcome h2 { font-size: clamp(2.4rem, 6vw, 4.3rem); line-height: 1; letter-spacing: -.038em; margin: 1.35rem 0; }
 .welcome p { color: #d9e6ff; max-width: 38ch; line-height: 1.65; }
+.welcome a:not(.button), .welcome summary { color: var(--accent); }
+.welcome blockquote { margin: 1rem 0; border-left: 3px solid var(--accent); padding-left: 1rem; }
+.welcome details { max-width: 38ch; background: transparent; color: white; }
 .welcome .actions { margin-top: 1.8rem; }
 .welcome .button { background: var(--accent); color: var(--ink); padding-inline: 1.4rem; }
 .welcome .secondary { color: white; background: transparent; border-color: #94b1ed; }

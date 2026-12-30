@@ -16,6 +16,7 @@ flowchart LR
 
 | Workspace | How to open it |
 | --- | --- |
+| **Open email signup** | [Start in Codex or Claude Code on a Mac](desktop-onboarding.md) or [authorize your client in a browser](ai-clients.md#private-workspace). Verify your email and set up an authenticator. |
 | **Local** | Run `.venv/bin/python app.py` and open [127.0.0.1:8765](http://127.0.0.1:8765). First time? Follow [Clone and start](../README.md#clone-and-start). |
 | **Public, with Google** | [Connect an AI client](ai-clients.md) or open the service's website and choose **Continue with Google**. |
 | **Private, by invitation** | Open `/sign-up` on your operator's site, or use [desktop onboarding](desktop-onboarding.md) on a Mac. You'll need your invited email and an authenticator app. |
