@@ -1,7 +1,7 @@
 """Persistent state for the hosted service. Supabase Postgres in deployment."""
 from pathlib import Path
 from time import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy import JSON, ForeignKey, String, create_engine, text
 from sqlalchemy.orm import object_session, DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -72,27 +72,52 @@ class Grant(Base):
 
 def postgres_tls(url):
     # Supabase's session pooler uses its own CA. Limit that trust to pooler connections.
-    host = urlsplit(url).hostname or ""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if host in ("localhost", "127.0.0.1", "::1") and parse_qs(parts.query).get("sslmode") == ["disable"]:
+        return {"sslmode": "disable"}
     ca = Path(__file__).with_name("prod-ca-2021.crt")
     root = str(ca) if host.endswith(".pooler.supabase.com") else "system"
     return {"sslmode": "verify-full", "sslrootcert": root}
 
 
-def database(url):
+def sqlalchemy_url(url):
     # The Supabase session pooler works on IPv4-only platforms.
-    url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-    options = {"pool_pre_ping": True, "pool_size": 3, "max_overflow": 2}
+    return url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+
+def build_engine(url, *, pool_size=3, max_overflow=2, pool_timeout=30.0, connect_timeout=0):
+    """Create a configured engine without connecting or creating tables."""
+    url = sqlalchemy_url(url)
+    options = {"pool_pre_ping": True, "pool_size": pool_size, "max_overflow": max_overflow,
+               "pool_timeout": pool_timeout}
     if url in ("sqlite://", "sqlite:///:memory:"):
         from sqlalchemy.pool import StaticPool
         options = {"poolclass": StaticPool, "connect_args": {"check_same_thread": False}}
     if url.startswith("postgresql+psycopg://"):
-        options["connect_args"] = postgres_tls(url)
-    engine = create_engine(url, **options)
+        connect_args = dict(postgres_tls(url))
+        if connect_timeout:
+            connect_args["connect_timeout"] = connect_timeout
+        options["connect_args"] = connect_args
+    return create_engine(url, **options)
+
+
+def schema_engine(engine):
     if engine.dialect.name == "postgresql":
-        with engine.begin() as conn:
-            if not conn.scalar(text("SELECT to_regnamespace('pursuit_private') IS NOT NULL")):
-                conn.execute(text("CREATE SCHEMA pursuit_private"))
-            conn.execute(text("REVOKE ALL ON SCHEMA pursuit_private FROM PUBLIC"))
-        engine = engine.execution_options(schema_translate_map={None: "pursuit_private"})
-    Base.metadata.create_all(engine)
+        return engine.execution_options(schema_translate_map={None: "pursuit_private"})
+    return engine
+
+
+def database(url, *, schema_mode="auto", pool_size=3, max_overflow=2,
+             pool_timeout=30.0, connect_timeout=0):
+    """Return a session factory. Auto mode keeps Render/test bootstrap behavior."""
+    if schema_mode not in ("auto", "verify"):
+        raise ValueError("schema_mode must be auto or verify")
+    engine = build_engine(url, pool_size=pool_size, max_overflow=max_overflow,
+                          pool_timeout=pool_timeout, connect_timeout=connect_timeout)
+    if schema_mode == "auto":
+        from hosted.bootstrap import prepare_schema
+        engine = prepare_schema(engine)
+    else:
+        engine = schema_engine(engine)
     return sessionmaker(engine, expire_on_commit=False)

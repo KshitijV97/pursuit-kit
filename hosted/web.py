@@ -1,4 +1,5 @@
 """Hosted Pursuit Kit website and authenticated multi-client MCP endpoint."""
+import asyncio
 from contextlib import asynccontextmanager
 from hashlib import sha256
 from html import escape
@@ -8,6 +9,7 @@ from chat_tools import CAREER_ACCESS_HELP, INSTRUCTIONS, preview, register_resum
 import json
 import os
 from secrets import compare_digest, token_urlsafe
+from time import monotonic
 from urllib.parse import quote, urlencode
 from uuid import UUID
 
@@ -17,7 +19,7 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, Re
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
@@ -28,6 +30,7 @@ from starlette.routing import Mount, Route
 
 from app import CAREER_TEMPLATE, PROFILE_FIELDS, ROOT, UserError, resume_html, resume_word, safe_link, text
 from hosted.billing import BillingError, StripeBilling
+from hosted.bootstrap import schema_ready, verify_shape
 from hosted.config import Settings
 from hosted.connector import WorkspaceOAuth, SCOPE, SCOPES
 from hosted.exports import MIME, download_file, download_link
@@ -54,14 +57,76 @@ class SecurityHeaders:
             return
         async def send_headers(message):
             if message["type"] == "http.response.start":
-                message["headers"] = [*message.get("headers", []),
-                                      (b"cache-control", b"no-store"),
-                                      # Keep Origin on same-site form POSTs without sharing URLs externally.
-                                      (b"referrer-policy", b"same-origin"),
-                                      (b"x-content-type-options", b"nosniff"),
-                                      (b"content-security-policy", self.policy + scope.get("callback_origin", b""))]
+                headers = list(message.get("headers", []))
+                names = {name.lower() for name, _ in headers}
+                if b"cache-control" not in names:
+                    headers.append((b"cache-control", b"no-store"))
+                # Keep Origin on same-site form POSTs without sharing URLs externally.
+                headers.extend([(b"referrer-policy", b"same-origin"),
+                                (b"x-content-type-options", b"nosniff"),
+                                (b"content-security-policy", self.policy + scope.get("callback_origin", b""))])
+                message["headers"] = headers
             await send(message)
         await self.app(scope, receive, send_headers)
+
+
+class Readiness:
+    """Briefly cache readiness and coalesce simultaneous probes."""
+
+    def __init__(self, check, *, check_timeout=5.0, success_ttl=10.0,
+                 failure_ttl=(1.0, 2.0, 4.0, 5.0), clock=monotonic):
+        self._check = check
+        self.check_timeout = check_timeout
+        self.success_ttl = success_ttl
+        self.failure_ttl = failure_ttl
+        self._clock = clock
+        self._lock = asyncio.Lock()
+        self._ok_until = 0.0
+        self._fail_until = 0.0
+        self._failures = 0
+
+    async def ensure(self):
+        now = self._clock()
+        if now < self._ok_until:
+            return True
+        if now < self._fail_until:
+            return False
+        async with self._lock:
+            now = self._clock()
+            if now < self._ok_until:
+                return True
+            if now < self._fail_until:
+                return False
+            try:
+                ready = await asyncio.wait_for(self._check(), timeout=self.check_timeout)
+            except Exception:
+                ready = False
+            now = self._clock()
+            if ready:
+                self._failures = 0
+                self._ok_until = now + self.success_ttl
+                return True
+            delay = self.failure_ttl[min(self._failures, len(self.failure_ttl) - 1)]
+            self._failures += 1
+            self._fail_until = now + delay
+            return False
+
+
+class ReadinessGate:
+    exempt = frozenset({"/healthz", "/readyz", "/style.css", "/resume.css", "/print.js", "/career.js"})
+
+    def __init__(self, app, readiness):
+        self.app = app
+        self.readiness = readiness
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] not in self.exempt:
+            if not await self.readiness.ensure():
+                response = JSONResponse({"status": "unavailable"}, status_code=503,
+                                        headers={"Cache-Control": "no-store", "Retry-After": "5"})
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def create_app(settings=None, sessions=None, identity=None, billing=None):
@@ -69,8 +134,24 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     config = settings or Settings.from_env()
     hostname = urlsplit(config.origin).hostname
-    sessions = sessions or database(config.db_url)
+    owns_engine = sessions is None
+    if sessions is None:
+        sessions = database(config.db_url, schema_mode=config.schema_mode,
+                            pool_size=config.db_pool_size, max_overflow=config.db_max_overflow,
+                            pool_timeout=config.db_pool_timeout, connect_timeout=config.db_connect_timeout)
+    engine = sessions.kw.get("bind") if owns_engine else None
     sessions.configure(info={"owner_id": config.owner_id, "public_access": config.public_google or config.public_signup})
+
+    def schema_probe():
+        if engine is not None:
+            return schema_ready(engine)
+        try:
+            with sessions() as db:
+                return verify_shape(db.connection())
+        except (SQLAlchemyError, OSError):
+            return False
+
+    readiness = Readiness(lambda: run_in_threadpool(schema_probe))
     identity = identity or SupabaseIdentity(config)
     billing = (billing or StripeBilling(config)) if config.billing_enabled else None
     connector = WorkspaceOAuth(sessions, config)
@@ -897,6 +978,21 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         return page("Could not continue", f'<p role="alert">{escape(str(exc.detail if isinstance(exc, HTTPException) else exc))}</p>'
                     '<p><a href="/">Return to your workspace</a></p>', status)
 
+    async def healthz(request):
+        return JSONResponse({"status": "alive"}, headers={"Cache-Control": "no-store"})
+
+    async def readyz(request):
+        ready = await readiness.ensure()
+        headers = {"Cache-Control": "no-store"}
+        if config.guide_origin:
+            headers["Vary"] = "Origin"
+            if request.headers.get("origin") == config.guide_origin:
+                headers["Access-Control-Allow-Origin"] = config.guide_origin
+        if ready:
+            return JSONResponse({"status": "ready"}, headers=headers)
+        return JSONResponse({"status": "unavailable"}, status_code=503,
+                            headers={**headers, "Retry-After": "5"})
+
     mcp_app = mcp.streamable_http_app()
     # Some clients start OAuth discovery at the origin instead of the /mcp resource.
     discovery = "/.well-known/oauth-protected-resource"
@@ -905,8 +1001,12 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     @asynccontextmanager
     async def lifespan(_app):
-        async with mcp.session_manager.run():
-            yield
+        try:
+            async with mcp.session_manager.run():
+                yield
+        finally:
+            if owns_engine and engine is not None:
+                await run_in_threadpool(engine.dispose)
 
     account_routes = [
         Route("/sign-in", sign_in), Route("/sign-up", sign_in), Route("/connect", connect_guide),
@@ -922,8 +1022,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         Route("/reset-password/callback", auth_callback),
         Route("/reset-password/finish", recovery_finish, methods=["GET", "POST"]),
     ]
-    return Starlette(routes=[
+    app = Starlette(routes=[
         Route("/", home), *account_routes,
+        Route("/healthz", healthz), Route("/readyz", readyz),
         Route("/auth/google", google_login), Route("/auth/google/callback", auth_callback),
         Route("/sign-out", sign_out, methods=["POST"]),
         Route("/career.js", asset), Route("/career", career_request, methods=["POST"]),
@@ -940,5 +1041,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         Route("/style.css", asset), Route("/resume.css", asset), Route("/print.js", asset),
         Mount("/", app=mcp_app),
     ], lifespan=lifespan, middleware=[Middleware(SecurityHeaders, callbacks=config.callbacks),
-                Middleware(TrustedHostMiddleware, allowed_hosts=[hostname])],
+                Middleware(TrustedHostMiddleware, allowed_hosts=[hostname]),
+                Middleware(ReadinessGate, readiness=readiness)],
        exception_handlers={HTTPException: errors, IdentityError: errors, UserError: errors, BillingError: errors})
+    app.state.readiness = readiness
+    app.state.engine = engine if owns_engine else None
+    return app

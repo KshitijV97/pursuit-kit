@@ -10,8 +10,8 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 
 | Stage | Local implementation | Staging | Live | Next action |
 | --- | --- | --- | --- | --- |
-| M0 | In progress | Not started | Pending operator access | Record and commit baseline |
-| M1 | Not started | Not started | Not started | Implement readiness and bootstrap |
+| M0 | Complete | Not started | Pending operator access | Live baseline when an operator approves a test origin |
+| M1 | Complete | Not started | Not started | Container build (M2) |
 | M2 | Not started | Not started | Not started | Container build |
 | M3 | Not started | Not started | Not started | Static guide |
 | M4a | Not started | Not started | Not started | Inline sign-in behind flag |
@@ -82,7 +82,52 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 
 ## M1 — Readiness, startup and database bootstrap
 
-Pending.
+### Changes
+
+- `hosted/config.py`: validated `SCHEMA_MODE` (`auto` default, `verify`),
+  optional `GUIDE_ORIGIN` (exact HTTPS origin, localhost allowed for tests),
+  and bounded pool settings `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`,
+  `DB_POOL_TIMEOUT`, `DB_CONNECT_TIMEOUT`. Existing Render/test defaults stay
+  `auto`, `3`, `2`, `30`, `0`.
+- `hosted/store.py`: separated engine creation (`build_engine`) from session
+  creation and schema setup. Keeps `StaticPool` for in-memory SQLite, pre-ping,
+  pooler CA and `sslmode=verify-full`; pool/connect bounds are applied to
+  PostgreSQL and file-backed pools. Loopback test databases may opt into
+  `sslmode=disable` explicitly in the URL. `verify` mode performs no DDL.
+- `hosted/bootstrap.py`: explicit `python -m hosted.bootstrap` command creates
+  the private schema, revokes public access, creates missing tables, optionally
+  grants a bounded runtime role, and verifies the required table/column shape.
+  `--verify-only` checks without creating. Failure output stays generic.
+- `hosted/web.py`: added `GET /healthz` and `GET /readyz` before the FastMCP
+  mount with `no-store`, generic 503 and `Retry-After: 5`. Readiness uses a
+  bounded off-loop thread probe, cached success, bounded failure backoff and
+  coalesced concurrent probes. `ReadinessGate` blocks DB-dependent traffic with
+  a generic 503 while leaving `/healthz`, `/readyz` and static assets open.
+  `/readyz` emits exact-origin CORS only for configured `GUIDE_ORIGIN`.
+  Application-owned engines dispose on shutdown; supplied session factories
+  are left alone.
+- `hosted.env.example` and `docs/reference.md`: documented the new settings,
+  routes and bootstrap command.
+
+### Verification
+
+- `.venv/bin/python -m unittest tests.hosted.test_runtime`: 12 passed,
+  1 skipped (Postgres opt-in). With an ephemeral Docker Postgres 16 database
+  (`POSTGRES_TEST_URL=postgresql://postgres:synthetic@127.0.0.1:<port>/pursuit_test?sslmode=disable`),
+  `tests.hosted.test_runtime.PostgresRuntime` passed: runtime role had no CREATE
+  schema privilege, verify mode created nothing, bootstrap granted bounded
+  grants, readiness recovered to 200, and runtime DDL was refused.
+- `.venv/bin/python -m unittest discover -s tests -t .`: 173 passed,
+  1 skipped (Postgres opt-in without env).
+- Existing Google, email, private, paid, desktop and local suites remain green.
+
+### Skipped or pending
+
+- A production-like Supabase connection with verified TLS and session pooler
+  is not exercised locally. The loopback Postgres check uses explicit
+  `sslmode=disable`; production pooler trust is covered by the TLS unit test.
+- Real Cloud Run health probes and startup timing remain M2/M6 staging work.
+- M4c stays deferred.
 
 ## M2 — Deployable container
 

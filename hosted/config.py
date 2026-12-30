@@ -7,6 +7,22 @@ from uuid import UUID
 from urllib.parse import urlsplit
 
 
+def validate_origin(value, label):
+    parts = urlsplit(value)
+    if (not parts.hostname or parts.path or parts.query or parts.fragment
+            or parts.username or parts.password or value.endswith("/")):
+        raise RuntimeError(f"{label} must be an origin without a path, query, fragment, credentials or trailing slash.")
+    if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1")):
+        raise RuntimeError(f"{label} requires HTTPS outside localhost.")
+    try:
+        port = parts.port
+    except ValueError:
+        raise RuntimeError(f"{label} has an invalid port.") from None
+    if parts.hostname not in ("localhost", "127.0.0.1") and port not in (None, 443):
+        raise RuntimeError(f"{label} requires the default HTTPS port.")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     origin: str
@@ -30,8 +46,26 @@ class Settings:
     claude_code_callback_port: int = 19878
     public_google: bool = False
     public_signup: bool = False
+    schema_mode: str = "auto"
+    guide_origin: str = ""
+    db_pool_size: int = 3
+    db_max_overflow: int = 2
+    db_pool_timeout: float = 30.0
+    db_connect_timeout: int = 0
 
     def __post_init__(self):
+        if self.schema_mode not in ("auto", "verify"):
+            raise RuntimeError("Set SCHEMA_MODE to auto or verify.")
+        if self.guide_origin:
+            validate_origin(self.guide_origin, "GUIDE_ORIGIN")
+        for name, value, low, high in (("DB_POOL_SIZE", self.db_pool_size, 1, 20),
+                                       ("DB_MAX_OVERFLOW", self.db_max_overflow, 0, 20),
+                                       ("DB_POOL_TIMEOUT", self.db_pool_timeout, 0.5, 60),
+                                       ("DB_CONNECT_TIMEOUT", self.db_connect_timeout, 0, 60)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+                raise RuntimeError(f"Set {name} within {low} to {high}.")
+        if self.db_pool_size + self.db_max_overflow > 20:
+            raise RuntimeError("Keep the total database pool size at or below 20.")
         if self.public_signup and (self.public_google or self.owner_id or self.owner_email
                                    or self.stripe_key or self.stripe_price or self.stripe_webhook):
             raise RuntimeError("Use email signup without private owner, public Google or Stripe settings.")
@@ -127,6 +161,14 @@ class Settings:
                 raise RuntimeError(f"Set {key} to a numeric loopback port.")
             return int(value)
 
+        def pool_setting(key, default, pattern):
+            value = environ.get(key)
+            if value is None or value == "":
+                return default
+            if not re.fullmatch(pattern, value):
+                raise RuntimeError(f"Set {key} to a valid number.")
+            return int(value) if pattern == r"[0-9]{1,2}" else float(value)
+
         settings = cls(*(values[key] for key in keys),
                        owner_id=owner, owner_email=email, public_signup=signup,
                        codex_callback_port=callback_port("CODEX_CALLBACK_PORT", cls.codex_callback_port),
@@ -136,13 +178,15 @@ class Settings:
                        chatgpt_redirect=environ.get("CHATGPT_REDIRECT_URI") or cls.chatgpt_redirect,
                        gemini_redirect=environ.get("GEMINI_REDIRECT_URI", ""),
                        opencode_redirect=environ.get("OPENCODE_REDIRECT_URI") or cls.opencode_redirect,
-                       recovery_email=environ.get("RECOVERY_EMAIL_ENABLED") == "true")
-        origin = urlsplit(settings.origin)
-        if origin.path or origin.query or origin.fragment or origin.username or not origin.hostname:
-            raise RuntimeError("PUBLIC_URL must be an origin without a trailing slash.")
-        if origin.scheme != "https" and not (origin.scheme == "http" and origin.hostname in ("localhost", "127.0.0.1")):
-            raise RuntimeError("PUBLIC_URL requires HTTPS outside localhost.")
-        if origin.scheme == "https" and not settings.db_url.startswith(("postgresql://", "postgresql+psycopg://")):
+                       recovery_email=environ.get("RECOVERY_EMAIL_ENABLED") == "true",
+                       schema_mode=environ.get("SCHEMA_MODE", "auto").strip(),
+                       guide_origin=environ.get("GUIDE_ORIGIN", "").strip(),
+                       db_pool_size=pool_setting("DB_POOL_SIZE", 3, r"[0-9]{1,2}"),
+                       db_max_overflow=pool_setting("DB_MAX_OVERFLOW", 2, r"[0-9]{1,2}"),
+                       db_pool_timeout=pool_setting("DB_POOL_TIMEOUT", 30.0, r"[0-9]{1,3}(?:\.[0-9]{1,2})?"),
+                       db_connect_timeout=pool_setting("DB_CONNECT_TIMEOUT", 0, r"[0-9]{1,2}"))
+        validate_origin(settings.origin, "PUBLIC_URL")
+        if settings.origin.startswith("https:") and not settings.db_url.startswith(("postgresql://", "postgresql+psycopg://")):
             raise RuntimeError("Public deployments require persistent Postgres storage.")
         if settings.billing_enabled and not settings.stripe_key.startswith(("sk_test_", "rk_test_")):
             raise RuntimeError("Use a Stripe test-mode key.")
