@@ -1,12 +1,24 @@
 # Pursuit Kit
 
-Pursuit Kit helps software and AI platform engineers tailor a resume to a job posting. See which requirements your experience supports, review each drafted bullet beside the note it came from, then export the approved resume as a PDF or editable Word document.
+**Tailor your resume to a job posting using your own experience.**
 
-**Try it locally without an account or API key.** You can save career notes, compare sources and match a job before choosing how to draft. If you already use Codex, Claude Code or OpenCode, you can also [start in your AI client](docs/ai-clients.md).
+Find relevant experience, spot gaps and trace each drafted bullet back to your notes.
+
+[Try it locally](#clone-and-start) · [Connect Codex, Claude Code or OpenCode](docs/ai-clients.md) · [User guide](docs/user-guide.md)
+
+## From job posting to resume
+
+| Step | What you do |
+| --- | --- |
+| **Build your profile** | Save your notes and compare them with past resumes or LinkedIn excerpts. |
+| **Match a job** | Paste a posting, add a public link or upload a file to see how your experience matches. |
+| **Draft** | Choose what to emphasize, then draft with a connected AI client or [OpenCode Go](https://opencode.ai/docs/console/go/) in the browser. |
+| **Review** | Compare each bullet with its source. Edit or remove unsupported claims before approval. |
+| **Export** | Save a PDF or editable Word document. Reuse approved wording from **History**. |
 
 ## Clone and start
 
-You'll need Git, Python 3.10 or newer and a browser. On macOS or Linux, run the following commands.
+**No account or API key is needed for local matching.** You’ll need Git, Python 3.10+ and a browser.
 
 ```sh
 git clone https://github.com/KshitijV97/pursuit-kit.git
@@ -16,62 +28,75 @@ python3 -m venv .venv
 .venv/bin/python app.py
 ```
 
-On Windows, create the environment with `py -3 -m venv .venv` and use `.venv\Scripts\python.exe` for the last two commands.
+Open [Pursuit Kit](http://127.0.0.1:8765) if the browser doesn’t launch. Press **Ctrl+C** to stop the server.
 
-The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). If the port is busy, add `--port 8766` to the last command. Press **Ctrl+C** to stop the server.
+<details>
+<summary>Windows, port conflicts and PDF imports</summary>
 
-## Make your first resume
+- On Windows, run `py -3 -m venv .venv` and use `.venv\Scripts\python.exe` for the last two commands.
+- If port 8765 is busy, add `--port 8766` to the last command.
+- To import text-based PDFs, install Poppler and make sure `pdftotext` is on your PATH.
 
-### Career notes example
+</details>
 
-In a new workspace, open **Career profile**, enter a name and paste these fictional notes. Use one heading per role or project and one fact per bullet. Select **Save profile**.
+## Career notes example
+
+In a new **Career profile**, enter a name, paste these fictional notes and select **Save profile**.
 
 ```markdown
 # Work experience
-## Software Engineer — Example Co, Sep 2022 – Jul 2025
-- Built a Python scheduler for three services.
-- Added failure alerts to the deployment dashboard.
+## Store Supervisor — Example Market, 2022–2025
+- Prepared weekly staff schedules for 18 employees.
 
 # Projects
-## Forecast Lab
-- Built a daily electricity demand forecast with Python and FastAPI.
-- GitHub: https://github.com/example/forecast-lab
+## New hire training
+- Created a checklist for opening and closing the store.
 
 # Education
-## Bachelor of Engineering — Example University
-- Completed coursework in distributed systems.
+## Example College
+- Completed a certificate in retail management.
 ```
 
-In **New resume**, paste the following job description and select **Match requirements**.
+In **New resume**, paste this posting and select **Match requirements**.
 
-> Build backend services in Python. Experience with Kubernetes is required.
+> Experience preparing weekly staff schedules is required. Experience managing vendor contracts is preferred.
 
-The scheduler supports the Python requirement (**Direct evidence**). Kubernetes appears under **No evidence found**. If you've used it, add a concrete example to your notes and match again.
+| Requirement | What you’ll see |
+| --- | --- |
+| Staff scheduling | **Related evidence** links to the note about 18 employees. |
+| Vendor contracts | **No evidence found**. Add a specific example only if you’ve done this work. |
 
-### From match to export
-
-1. **Check your facts.** Replace the sample with your own notes. If an old resume and a LinkedIn excerpt disagree, use **Add a source** and **Compare sources** to resolve the difference.
-2. **Match a real job.** Paste the posting, enter a public HTTPS link or upload a file. Select **Match requirements** and choose which requirements to prioritize or leave out.
-3. **Draft.** Save an [OpenCode Go key](https://opencode.ai/docs/console/go/) in **Settings** and select **Generate with feedback**. Or [connect your AI client](docs/ai-clients.md) and ask it to write and submit the draft using its own model.
-4. **Review and approve.** Compare each bullet with its cited note. Edit or discard unsupported claims, then select **Approve resume**. The app checks citations and numbers, but you still need to verify the meaning.
-5. **Export and reuse.** Print to PDF from your browser or select **Download Word (.docx)**. For your next application, open **History** and choose **Reuse for new job** to start from an approved version.
-
-The [user guide](docs/user-guide.md) covers file imports, feedback and editing approved resumes. Importing text-based PDFs locally requires Poppler's `pdftotext` on your PATH.
+**Applying outside engineering?** Choose **Use job description** under **Role focus**. Check for missed skills and technical jargon because matching and browser drafting currently favor engineering roles.
 
 ## How it works
 
-[app.py](app.py) serves the local HTML, CSS and JavaScript in [static/](static/). [career.py](career.py) reconciles source notes, and [job_match.py](job_match.py) uses rules to rank them against each requirement. Matching runs locally. AI clients can submit drafts through the [Model Context Protocol (MCP)](local_mcp.py) for the same evidence checks.
+- **Matching** runs locally without an AI request.
+- **Browser drafting** uses an OpenCode Go key saved in **Settings**. The posting, selected notes and comments go to the provider. Separate contact fields stay local.
+- **Connected clients** use their own model to draft from the evidence you share.
 
-**Where your data goes.** The local app stores your profile, drafts, references and saved key in the Git-ignored `.pursuit-kit/` folder. Keep it private. Browser generation sends the job description, selected notes and requirement comments to OpenCode Go. Separate contact fields stay local. Connected clients can see the evidence you share with them.
+<details>
+<summary>Architecture, storage and developer tools</summary>
 
-The [hosted workspace](docs/system.md) uses a separate account and PostgreSQL database. It does not sync with local files.
+```mermaid
+flowchart TD
+    A[Career notes] --> C[Local matching]
+    B[Job posting] --> C
+    C --> D[AI client or OpenCode Go]
+    D --> E[Evidence checks]
+    E --> F[Your review and approval]
+    F --> G[PDF or Word]
+```
 
-## Development
+- **Local app** — [Python server](app.py), [browser interface](static/) and [rule-based matching](job_match.py).
+- **Storage** — Keep `.pursuit-kit/` private. It contains your profile, drafts, references and saved key. The [hosted workspace](docs/system.md) uses a separate PostgreSQL database with no automatic sync.
+- **AI clients** — The [MCP adapter](local_mcp.py) lets connected clients retrieve evidence and submit drafts for validation.
 
-Run the unit tests from the repository root with `.venv/bin/python -m unittest discover -s tests/unit`. See the [testing guide](docs/testing.md) for browser, hosted and MCP tests with synthetic data.
+Run unit tests with `.venv/bin/python -m unittest discover -s tests/unit`.
 
-[Documentation index](docs/README.md) · [Generation diagrams](docs/architecture.md) · [API and storage reference](docs/reference.md) · [Deployment](docs/run-hosted-pilot.md) · [Developer handoff](docs/handoff.md)
+[Testing](docs/testing.md) · [Architecture](docs/architecture.md) · [API reference](docs/reference.md) · [Deployment](docs/run-hosted-pilot.md) · [All documentation](docs/README.md)
 
-The evidence workflow was inspired by [Claude Resume Kit](https://github.com/ARPeeketi/claude-resume-kit).
+</details>
 
-[Apache 2.0 license](LICENSE)
+---
+
+The evidence workflow was inspired by [Claude Resume Kit](https://github.com/ARPeeketi/claude-resume-kit) · [Apache 2.0 license](LICENSE)
