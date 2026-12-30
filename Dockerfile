@@ -20,7 +20,7 @@ RUN python -m pip install --no-cache-dir -r requirements-hosted.txt \
 COPY app.py career.py chat_tools.py job_match.py resume_docx.py ./
 COPY hosted/__init__.py hosted/billing.py hosted/bootstrap.py hosted/config.py \
      hosted/connector.py hosted/drafting.py hosted/exports.py hosted/identity.py \
-     hosted/layout.py hosted/passwords.py hosted/plugins.py hosted/resumes.py \
+     hosted/layout.py hosted/logs.py hosted/passwords.py hosted/plugins.py hosted/resumes.py \
      hosted/store.py hosted/web.py hosted/prod-ca-2021.crt ./hosted/
 COPY static/ ./static/
 

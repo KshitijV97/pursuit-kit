@@ -260,6 +260,23 @@ class RuntimeReadiness(unittest.TestCase):
             self.assertEqual(untrusted.get("/healthz").status_code, 400)
             self.assertEqual(untrusted.get("/readyz").status_code, 400)
 
+    def test_request_events_exclude_path_query_and_canary(self):
+        settings = make_settings()
+        app = create_app(settings, database(settings.db_url), FakeIdentity())
+        with TestClient(app, base_url=ORIGIN) as client:
+            with self.assertLogs("pursuit.events", level="INFO") as logs:
+                response = client.get("/style.css?canary=SYNTHETIC-QUERY-TOKEN")
+            self.assertEqual(response.status_code, 200)
+            combined = "\n".join(logs.output)
+            self.assertNotIn("canary", combined.lower())
+            self.assertNotIn("SYNTHETIC-QUERY-TOKEN", combined)
+            import json
+            payloads = [json.loads(line.split(":", 2)[2]) for line in logs.output]
+            asset = [item for item in payloads if item["operation"] == "asset"]
+            self.assertEqual(len(asset), 1)
+            self.assertEqual(asset[0]["status_class"], "2xx")
+            self.assertRegex(asset[0]["correlation_id"], r"^[0-9a-f]{16}$")
+
     def test_readiness_coalesces_success_cache_and_bounded_failure_backoff(self):
         async def scenario():
             now = [0.0]

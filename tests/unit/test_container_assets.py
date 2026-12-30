@@ -1,6 +1,5 @@
 """Static checks for the runtime image inputs and allowlisted build context."""
 from pathlib import Path
-import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,7 +21,7 @@ class ContainerAssets(unittest.TestCase):
             '--host 0.0.0.0 --port \\"${PORT:-8080}\\" --workers 1 --no-access-log"]',
             dockerfile)
         for name in ("app.py", "career.py", "chat_tools.py", "job_match.py", "resume_docx.py",
-                     "hosted/web.py", "hosted/bootstrap.py", "hosted/store.py",
+                     "hosted/web.py", "hosted/bootstrap.py", "hosted/store.py", "hosted/logs.py",
                      "hosted/prod-ca-2021.crt", "static/"):
             self.assertIn(name, dockerfile)
         copy_lines = "\n".join(line for line in dockerfile.splitlines() if line.startswith("COPY "))

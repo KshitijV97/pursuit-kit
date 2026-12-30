@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import sys
 from threading import Event, Timer
-import threading
 import time
 import unittest
 from types import SimpleNamespace

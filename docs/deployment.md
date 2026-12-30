@@ -173,6 +173,30 @@ discovery, the MCP challenge, Google plugin archives, PDF/DOCX generation and
 graceful SIGTERM. For Cloud Run readiness, set `SCHEMA_MODE=verify` and run the
 bootstrap command once before the first release.
 
+## Cloud Run and static guide rollout
+
+The staged migration plan is in [Cloud Run plan](plans/cloud-run-migration.md).
+Local implementation exists for readiness probes, explicit schema bootstrap,
+the runtime container and the static Pages guide; the live service remains on
+Render until the operator runbooks below are approved and completed.
+
+- [Cloud Run release scripts](../deploy/cloud-run/README.md): dry-run by
+  default, explicit `--apply`, pinned image digests and numeric secret versions.
+- [M6 isolated email pilot](../deploy/cloud-run/m6-email-pilot.md)
+- [M7 Google cutover and rollback](../deploy/cloud-run/m7-google-cutover.md)
+
+Pending origins are placeholders until live verification: `P` is the Pages
+guide origin, `E` the isolated email Cloud Run origin and `G` the migrated
+Google Cloud Run origin. Do not switch public links from the Render hostname
+before the matching runbook signs off.
+
+On Cloud Run set `SCHEMA_MODE=verify` and run `python -m hosted.bootstrap` once
+as an isolated job with a provisioner identity before the first release. Keep
+`INLINE_CONNECT_LOGIN=false` until the deployment's flows are verified. Runtime
+logging emits only allowlisted structured events; exclude sensitive managed
+request logs at the sink and retention policy before real users as described in
+the [release guide](../deploy/cloud-run/README.md#privacy-logs-and-cost-controls).
+
 ## Run it on your computer
 
 Use this to work on the hosted code. Copy `hosted.env.example` to `.env.hosted` and fill in the Supabase values, a cookie key and one setup from the table above.

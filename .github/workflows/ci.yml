@@ -17,6 +17,20 @@ jobs:
     name: Lint, types, tests and build
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pursuit_test
+          POSTGRES_PASSWORD: synthetic-test-password
+          POSTGRES_DB: pursuit_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pursuit_test -d pursuit_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@v6
@@ -30,14 +44,39 @@ jobs:
           python -m pip install -r requirements-dev.txt
           pre-commit run --all-files --show-diff-on-failure
       - name: Check Python syntax
-        run: python -m compileall -q app.py scripts tests
+        run: python -m compileall -q app.py scripts tests deploy
       - name: Run unit tests
         run: python -m unittest discover -s tests/unit -v
+      - name: Build and verify the static connection guide deterministically
+        run: |
+          python scripts/build_guide.py --output /tmp/guide-a \
+            --google-origin https://pursuit-kit-public.onrender.com \
+            --email-origin https://pursuit-kit-email.run.app
+          python scripts/build_guide.py --output /tmp/guide-b \
+            --google-origin https://pursuit-kit-public.onrender.com \
+            --email-origin https://pursuit-kit-email.run.app
+          diff -ru /tmp/guide-a /tmp/guide-b
+          python scripts/check_guide.py --directory /tmp/guide-a
       - name: Verify the hosted test workflow
+        env:
+          POSTGRES_TEST_URL: postgresql://pursuit_test:synthetic-test-password@127.0.0.1:5432/pursuit_test?sslmode=disable
         run: |
           python -m pip install -r requirements-hosted.txt -r requirements-test.txt
           python -m playwright install --with-deps chromium
           python -m unittest discover -s tests/hosted -v
+      - name: Run guide browser checks
+        run: python -m unittest tests.integration.test_guide -v
+
+  container-smoke:
+    name: Container smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the linux/amd64 runtime image
+        run: docker build --platform linux/amd64 -t pursuit-kit:ci .
+      - name: Smoke-test the runtime image
+        run: python3 scripts/smoke_container.py --image pursuit-kit:ci
 
   sanity:
     # This existing required name gates a short browser sanity run only.

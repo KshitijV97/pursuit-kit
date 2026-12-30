@@ -79,7 +79,6 @@ class GuideBuild(unittest.TestCase):
             self.assertTrue(any(name.startswith("connect.") and name.endswith(".js") for name in files))
             self.assertTrue(any(name.startswith("styles.") and name.endswith(".css") for name in files))
             html = (output / "index.html").read_text()
-            text = unescape(html)
             self.assertIn("Connect your AI client", html)
             self.assertLess(html.index("Connect your AI client"), html.index("1. Choose your workspace"))
             self.assertIn('href="' + PAGES + '/"', html)
@@ -202,6 +201,18 @@ class GuideBuild(unittest.TestCase):
             blocked.write_text("not a directory")
             with self.assertRaises(ValueError):
                 build_guide.build_guide(blocked, google_origin=GOOGLE)
+
+    def test_build_is_deterministic(self):
+        with tempfile.TemporaryDirectory() as temp:
+            first = Path(temp) / "first"
+            second = Path(temp) / "second"
+            options = dict(google_origin=GOOGLE, email_origin=EMAIL, email_auth_origin=AUTH,
+                           guide_origin=PAGES)
+            build_guide.build_guide(first, **options)
+            build_guide.build_guide(second, **options)
+            first_files = {path.name: path.read_bytes() for path in first.iterdir()}
+            second_files = {path.name: path.read_bytes() for path in second.iterdir()}
+            self.assertEqual(first_files, second_files)
 
     def test_fixture_origin_is_only_available_with_flag(self):
         with tempfile.TemporaryDirectory() as temp:

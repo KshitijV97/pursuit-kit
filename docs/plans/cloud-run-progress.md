@@ -17,9 +17,9 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 | M4a | Complete | Not started | Not started | Flag default false; verify staging before turning on |
 | M4b | Complete | Not started | Not started | Staging verification |
 | M4c | Deferred | — | — | Follow-up only |
-| M5 | Not started | Not started | Not started | Deployment assets and CI |
-| M6 | Runbook pending | Not started | Not started | Operator provisioning |
-| M7 | Runbook pending | Not started | Not started | Google cutover |
+| M5 | Complete | Not started | Not started | Operator gates for M6/M7 |
+| M6 | Runbook ready | Not started | Not started | Operator provisioning and approval |
+| M7 | Runbook ready | Not started | Not started | Operator cutover and rollback drill |
 
 ## M0 — Baseline and contracts
 
@@ -306,8 +306,130 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 
 ## M5 — Deployment assets and CI
 
-Pending.
+### Changes
+
+- `deploy/cloud-run/`: shared validation plus `preflight.py`, `build.py`,
+  `bootstrap.py`, `release.py`, `smoke.py` and `rollback.py`. Every script
+  requires `--environment`, defaults to a dry run, prints only nonsecret
+  resource names/refs/planned commands, and never calls cloud/container/network
+  runners without `--apply`. Apply requires the target project, region,
+  service, mode, Git SHA and expected origin, pins image digests and numeric
+  Secret Manager versions, validates the reviewed nonsecret env YAML (allowed
+  keys only, mode flags, origin match, `SCHEMA_MODE=verify`, secret values
+  rejected), and fails closed on mismatches. Initial deploy stays private;
+  updates use `--no-traffic` then promote the exact created revision.
+- `deploy/cloud-run/README.md`: short release guide covering dry runs, env
+  allowlist, identity/secret separation, resources/DB budget, origin discovery,
+  privacy/sink exclusions, rate limits, cost controls and metrics.
+- `deploy/cloud-run/m6-email-pilot.md`: full operator gate, isolated setup,
+  private deploy/smoke, two-account checks, verification targets, guide publish
+  gate and independent rollback.
+- `deploy/cloud-run/m7-google-cutover.md`: issuer boundary warning, prepare,
+  freeze, maintenance-lock isolation with ordered tables/no cascade, switch to
+  G, reconnect, 48-hour observe, same-origin and failed-hostname rollback and
+  stop conditions.
+- `hosted/logs.py`: allowlisted structured request events with operation,
+  status class, latency bucket, `K_REVISION`/sanitized revision and random
+  correlation ID; filters keep only safe events and restrict HTTPX, HTTPCore,
+  MCP, Starlette and Uvicorn loggers. Wired into `hosted/web.py` middleware.
+- `scripts/check_guide.py`: checks generated guide HTML links/assets/forms/
+  inline handlers, config endpoint/host consistency and `_headers` CSP/cache
+  policy. `tests/unit/test_check_guide.py` covers tampering.
+- `.github/workflows/ci.yml`: preserved `Lint, types, tests and build` and
+  `Regression gate` check names; added synthetic `postgres:16-alpine` service
+  with `POSTGRES_TEST_URL`, deterministic guide build + diff + header/link
+  check, guide browser checks, and a `Container smoke` job for the
+  `linux/amd64` image. No production secrets or cold-start measurements in the
+  blocking unit suite.
+- `docs/deployment.md`, `docs/testing.md`, `docs/reference.md`,
+  `docs/roadmap.md`: documented release tools, disposable PostgreSQL command,
+  new test commands, structured logs, pending placeholder origins and roadmap
+  status without switching live public links.
+
+### Dry-run evidence (no cloud providers contacted)
+
+```text
+DRY RUN [email-staging] preflight
+  environment=email-staging
+  target project=pursuit-kit-test region=northamerica-northeast1 service=pursuit-kit-email mode=email
+  expected origin=https://pursuit-kit-email.run.app sha=fbb790af407d06c0eee84c70dfb194af52fcbd67
+  Dockerfile python base pinned by digest: yes
+  .dockerignore allowlist present: yes
+  nonsecret environment file validated: yes
+  billing, budget alerts, Artifact Registry retention and SMTP sender are operator gates
+  planned next: build -> bootstrap -> release -> smoke -> rollback check
+
+DRY RUN [email-staging] release
+  environment=email-staging phase=initial
+  target project=pursuit-kit-test region=northamerica-northeast1 service=pursuit-kit-email mode=email
+  image digest=northamerica-northeast1-docker.pkg.dev/pursuit-kit-test/pursuit/pursuit-kit@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa runtime account=pursuit-runtime@pursuit-kit-test.iam.gserviceaccount.com
+  secret references: DATABASE_URL=pursuit-email-db:3, SUPABASE_PUBLISHABLE_KEY=pursuit-email-supabase:2, HOSTED_COOKIE_KEY=pursuit-email-cookie:4
+  nonsecret environment file=/tmp/email.env.yaml
+  resources: 1 vCPU, 512 MiB, concurrency 4, timeout 120s, min 0, max 2, cpu throttling
+  command: gcloud run deploy pursuit-kit-email ... --cpu 1 --memory 512Mi --concurrency 4 --timeout 120s --min 0 --max 2 --cpu-throttling --env-vars-file ... --set-secrets DATABASE_URL=pursuit-email-db:3,SUPABASE_PUBLISHABLE_KEY=pursuit-email-supabase:2,HOSTED_COOKIE_KEY=pursuit-email-cookie:4 --no-allow-unauthenticated
+  initial service stays private; verify authenticated smoke, then grant public invocation only with operator approval
+
+DRY RUN [email-staging] bootstrap
+  bootstrap runs once in an isolated job, never during container startup
+  job=pursuit-kit-email-bootstrap image=<reviewed image digest> bootstrap_account=pursuit-bootstrap@pursuit-kit-test.iam.gserviceaccount.com runtime_role=pursuit_app
+  secret reference DATABASE_URL=pursuit-email-db:3 (no secret value in arguments)
+  command: gcloud run jobs deploy pursuit-kit-email-bootstrap ... --command python --args=-m,hosted.bootstrap,--runtime-role,pursuit_app --max-retries 0 --task-timeout 600s
+  command: gcloud run jobs execute pursuit-kit-email-bootstrap ... --wait
+  verify tables, runtime grants, TLS hostname and absence of pursuit_private from the Data API
+
+DRY RUN [email-staging] rollback
+  same-origin rollback only: check the intended service, region and revision first
+  command: gcloud run services update-traffic pursuit-kit-email --project pursuit-kit-test --region northamerica-northeast1 --to-revisions pursuit-kit-email-00001-abc=100
+  for a failed hostname move, block the new host, drain, isolate abandoned issuer state, restore the old Site URL and redirects, and reopen the old host per the M7 runbook
+  never restore previously revoked tokens or overwrite newer career data with an old backup
+
+DRY RUN [email-staging] build
+  image tag=pursuit-kit:fbb790af407d platform=linux/amd64
+  command: docker build --platform linux/amd64 -t pursuit-kit:fbb790af407d .
+
+DRY RUN [email-staging] smoke
+  origin=https://pursuit-kit-email.run.app
+  GET /healthz expects 200 JSON status alive and no-store
+  GET /readyz expects 200 JSON status ready and no-store
+  GET /.well-known/oauth-authorization-server expects issuer equal to origin
+  GET /.well-known/oauth-protected-resource and /mcp expect resource origin/mcp
+  POST /mcp without token and with a bad token expect application 401 challenge
+  GET /readyz with Origin https://pursuit-kit-guide.pages.dev expects exact CORS permission
+  GET /readyz with an unlisted Origin expects no CORS permission
+  POST /mcp with a synthetic token from SYNTHETIC_SMOKE_TOKEN expects 200
+```
+
+(The progress file shortens repetitive path/argument strings; the actual dry
+run printed full nonsecret commands and no secret values.)
+
+### Verification
+
+- `.venv/bin/python -m unittest discover -s tests/unit`: 102 passed.
+- `.venv/bin/python -m unittest discover -s tests -t .` with an ephemeral
+  Docker PostgreSQL 16 service in `POSTGRES_TEST_URL`: 224 passed, 0 skipped.
+- `.venv/bin/python scripts/build_guide.py --output /tmp/guide-check
+  --google-origin https://pursuit-kit-public.onrender.com --email-origin
+  https://pursuit-kit-email.run.app` then `scripts/check_guide.py --directory
+  /tmp/guide-check`: passed.
+- `docker build --platform linux/amd64` using the same pinned base digest and
+  `scripts/smoke_container.py`: passed (RSS 92.59 MiB, in-container export
+  maxrss 61,844 KB, clean SIGTERM, missing config/TLS fail closed). The local
+  Docker Hub pull stalled; the identical pinned `python:3.12-slim-bookworm`
+  digest from `public.ecr.aws/docker/library/python` was used for the local
+  image build while `Dockerfile` keeps the official Docker Hub digest pin.
+- `.venv/bin/python -m scripts.acceptance sanity`: 10 passed.
+- `scripts/check_docs.py`: all relative links resolve.
+- Ruff (`ruff check .`): all checks passed. `git diff --check`: clean.
+
+### Skipped or pending
+
+- No `--apply` was run. No cloud login, provisioning, push, deploy, email send,
+  spend or merge occurred.
+- M6/M7 staging/live evidence is pending operator approval and real accounts.
+- CI has not run on a pull request from this checkout yet.
 
 ## M6 / M7 — Operator runbooks
 
-Pending.
+Prepared in [`deploy/cloud-run/m6-email-pilot.md`](../../deploy/cloud-run/m6-email-pilot.md)
+and [`deploy/cloud-run/m7-google-cutover.md`](../../deploy/cloud-run/m7-google-cutover.md).
+No staging or live work has started. M4c remains deferred.

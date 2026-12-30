@@ -35,6 +35,7 @@ from hosted.config import Settings
 from hosted.connector import WorkspaceOAuth, SCOPE, SCOPES
 from hosted.exports import MIME, download_file, download_link
 from hosted.identity import AuthRequestError, IdentityError, PasswordRejected, SupabaseIdentity, verify_google_session
+from hosted.logs import RequestEvents, configure_logging
 from hosted.passwords import MAX_LENGTH, MIN_LENGTH, password_error
 from hosted.plugins import plugin_archive
 from hosted.resumes import prepare, resume_view, review_saved, save_draft, set_baseline, update_draft, workspace
@@ -133,6 +134,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     from urllib.parse import urlsplit
 
     config = settings or Settings.from_env()
+    configure_logging()
     hostname = urlsplit(config.origin).hostname
     owns_engine = sessions is None
     if sessions is None:
@@ -1079,7 +1081,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         Mount("/", app=mcp_app),
     ], lifespan=lifespan, middleware=[Middleware(SecurityHeaders, callbacks=config.callbacks),
                 Middleware(TrustedHostMiddleware, allowed_hosts=[hostname]),
-                Middleware(ReadinessGate, readiness=readiness)],
+                Middleware(ReadinessGate, readiness=readiness),
+                Middleware(RequestEvents)],
        exception_handlers={HTTPException: errors, IdentityError: errors, UserError: errors, BillingError: errors})
     app.state.readiness = readiness
     app.state.engine = engine if owns_engine else None

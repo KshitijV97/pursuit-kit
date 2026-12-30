@@ -12,7 +12,7 @@ from hosted.store import Account, Grant, OAuthClient, database
 from hosted.config import Settings
 from hosted.web import create_app
 from tests.fixtures import PROFILE
-from tests.hosted.test_paid_workspace import FACTOR, ORIGIN, OWNER, OTHER, FakeIdentity
+from tests.hosted.test_paid_workspace import FACTOR, ORIGIN, OWNER, FakeIdentity
 from tests.hosted.test_public_google import GoogleIdentity
 
 
