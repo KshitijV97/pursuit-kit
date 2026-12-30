@@ -1,0 +1,5 @@
+Read AGENTS.md, docs/handoff.md and docs/plans/cloud-run-migration.md. Check git status, recent commits and the diff from origin/main. Read docs/plans/cloud-run-progress.md if present. Work only on the assignment at the end of this prompt. Respect earlier completed stages. Implement the changes in this checkout and run the corresponding tests. Preserve existing Google, email, private, paid, desktop and local behavior. Use only synthetic data. Do not read private profiles, environment files, keys, clipboard or Keychain. Never send credentials to the model. Do not provision, deploy, change production, spend money, send email, push or merge. Save progress and evidence, including failed or skipped tests, in docs/plans/cloud-run-progress.md. Report changed files, risks and the next incomplete stage. Stop at the requested review boundary.
+
+Assignment for this session
+
+Implement M4a and M4b behind the flag. Run the full hosted and desktop test matrix. Leave M4c deferred.

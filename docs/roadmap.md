@@ -38,6 +38,7 @@ Any new client support should:
 
 | Plan | Status |
 | --- | --- |
+| [Cloudflare Pages and Cloud Run migration](plans/cloud-run-migration.md) | Proposed. Includes a Render fallback, release checks and coding-agent prompts. |
 | [Chat-first workflow](plans/chat-first-workflow.md) | Mostly built |
 | [Resume quality](plans/resume-quality-roadmap.md) | Features built, measurement still to do |
 | [Hosted billing](plans/hosted-billing.md) | Test mode built, launch undecided |
