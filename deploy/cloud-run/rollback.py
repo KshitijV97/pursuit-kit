@@ -1,6 +1,7 @@
 """Plan or run a same-origin Cloud Run traffic rollback (dry run by default)."""
 import argparse
 import shlex
+import subprocess
 import sys
 
 from common import (REVISION, ReleaseError, add_common, print_plan, require, resolve_target,
@@ -41,7 +42,7 @@ def run(argv=None):
         if args.apply:
             run_checked(command, apply=True)
         return 0
-    except ReleaseError as exc:
+    except (ReleaseError, subprocess.CalledProcessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 

@@ -80,19 +80,19 @@ class MeasureOnboarding(unittest.TestCase):
         with self.assertRaises(SystemExit):
             measure.parse_args([])
         with self.assertRaises(SystemExit):
-            measure.parse_args(["--scenario", "readyz"])
+            measure.parse_args(["--scenario", "ready"])
         with self.assertRaises(SystemExit):
-            measure.main(["--scenario", "readyz", "--output", str(self.output),
+            measure.main(["--scenario", "ready", "--output", str(self.output),
                           "--origin", "https://staging.example.run.app"])
 
-    def test_readyz_success_is_one_attempt_and_sanitized(self):
-        self.responses["/readyz"] = (200, {"Content-Type": "application/json; charset=utf-8",
+    def test_ready_success_is_one_attempt_and_sanitized(self):
+        self.responses["/ready"] = (200, {"Content-Type": "application/json; charset=utf-8",
                                             "X-Secret": "canary-header"},
                                      b'{"status":"ready"}')
-        self.assertEqual(self.run_measure("--scenario", "readyz", "--release", "abc123",
+        self.assertEqual(self.run_measure("--scenario", "ready", "--release", "abc123",
                                           "--region", "local", "--start-classification", "cold-instance"), 0)
         record = self.record()
-        self.assertEqual(record["scenario"], "readyz")
+        self.assertEqual(record["scenario"], "ready")
         self.assertEqual(record["release_id"], "abc123")
         self.assertEqual(record["region"], "local")
         self.assertEqual(record["start_classification"], "cold-instance")
@@ -104,25 +104,25 @@ class MeasureOnboarding(unittest.TestCase):
         self.assertEqual(len(self.requests), 1)
         self.assertNotIn("canary", self.output.read_text())
 
-    def test_readyz_render_page_is_invalid_and_redirect_is_not_followed(self):
-        self.responses["/readyz"] = (200, {"Content-Type": "text/html"}, b"<html>Render loading</html>")
-        self.run_measure("--scenario", "readyz")
+    def test_ready_render_page_is_invalid_and_redirect_is_not_followed(self):
+        self.responses["/ready"] = (200, {"Content-Type": "text/html"}, b"<html>Render loading</html>")
+        self.run_measure("--scenario", "ready")
         self.assertEqual(self.record()["response_class"], "invalid")
         self.assertEqual(len(self.requests), 1)
 
         self.requests.clear()
-        self.responses["/readyz"] = (302, {"Location": "/other"}, b"")
+        self.responses["/ready"] = (302, {"Location": "/other"}, b"")
         self.responses["/other"] = (200, {"Content-Type": "application/json"}, b'{"status":"ready"}')
-        self.run_measure("--scenario", "readyz")
+        self.run_measure("--scenario", "ready")
         record = self.record()
         self.assertEqual(record["response_class"], "redirect")
         self.assertEqual(record["http_redirects"], 1)
-        self.assertEqual([item["path"] for item in self.requests], ["/readyz"])
+        self.assertEqual([item["path"] for item in self.requests], ["/ready"])
 
-    def test_readyz_unavailable_with_retry_after_is_classified(self):
-        self.responses["/readyz"] = (503, {"Content-Type": "application/json", "Retry-After": "5"},
+    def test_ready_unavailable_with_retry_after_is_classified(self):
+        self.responses["/ready"] = (503, {"Content-Type": "application/json", "Retry-After": "5"},
                                      b'{"status":"unavailable"}')
-        self.run_measure("--scenario", "readyz")
+        self.run_measure("--scenario", "ready")
         self.assertEqual(self.record()["response_class"], "unavailable")
         self.assertEqual(len(self.requests), 1)
 
@@ -181,11 +181,11 @@ class MeasureOnboarding(unittest.TestCase):
             self.run_measure("--scenario", "oauth")
 
     def test_timeout_is_classified_without_leaking_body(self):
-        self.responses["/readyz"] = (200, {"Content-Type": "application/json"},
+        self.responses["/ready"] = (200, {"Content-Type": "application/json"},
                                      b'{"status":"ready","leak":"canary-timeout"}')
         self.server.RequestHandlerClass.delay = 0.25
         try:
-            rc = measure.main(["--origin", self.origin, "--scenario", "readyz",
+            rc = measure.main(["--origin", self.origin, "--scenario", "ready",
                                "--output", str(self.output), "--timeout", "0.05"])
         finally:
             self.server.RequestHandlerClass.delay = 0.0
@@ -198,7 +198,7 @@ class MeasureOnboarding(unittest.TestCase):
     def test_network_failure_is_classified_without_error_text(self):
         self.server.shutdown()
         self.server.server_close()
-        measure.main(["--origin", self.origin, "--scenario", "readyz", "--output", str(self.output)])
+        measure.main(["--origin", self.origin, "--scenario", "ready", "--output", str(self.output)])
         record = self.record()
         self.assertEqual(record["response_class"], "network_error")
         self.assertEqual(record["logical_attempts"], 1)

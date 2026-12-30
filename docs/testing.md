@@ -66,7 +66,7 @@ These run on every commit and stop it when something is wrong. Set them up once 
 | **File checks** | Trailing spaces, file endings, YAML and JSON syntax, merge markers, clashing names, and files over 500 KB |
 | **Ruff** | Likely Python bugs, such as unused imports and undefined names. It doesn't reformat code. Rules are in [`ruff.toml`](../ruff.toml). |
 | **Gitleaks** and private key check | Keys and tokens in your staged changes |
-| **Private files** | Blocks `.pursuit-kit/`, `.env` files and personal notes, even if you force-add them |
+| **Private files** | Blocks `.pursuit-kit/`, `.env` files, personal notes and OpenTofu state or variables, even if you force-add them |
 | **Docs links** | Broken links between pages, using [`scripts/check_docs.py`](../scripts/check_docs.py). It doesn't check websites. |
 | **Unit tests** | Runs when Python, shell or browser files change |
 
@@ -94,6 +94,7 @@ flowchart LR
 | --- | --- | :---: |
 | **Lint, types, tests and build** | Runs the pre-commit hooks except Gitleaks, checks Python syntax, then runs the unit and hosted tests. Despite the name, no type checker runs yet. | Yes |
 | **Regression gate** | Runs the sanity suite | Yes |
+| **Infrastructure checks** | Formats, validates and tests the [OpenTofu configuration](../deploy/cloud-run/infra/main.tf) with a mocked provider. Run `tofu init -backend=false` and `tofu test` in that folder to repeat it. | No |
 | **MVP regression** | Runs every acceptance criterion and reports each result | No |
 
 Results for each criterion appear in the MVP regression run summary and its `mvp-acceptance` download.

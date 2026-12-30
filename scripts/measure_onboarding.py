@@ -14,7 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 SCHEMA = "pursuit-onboarding-measure/1"
 DEFAULT_ORIGIN = "http://127.0.0.1:8000"
-SCENARIOS = ("guide", "readyz", "discovery", "mcp-challenge", "oauth")
+SCENARIOS = ("guide", "ready", "discovery", "mcp-challenge", "oauth")
 START_CLASSES = ("cold-instance", "idle-first-request", "warm", "paused-database", "unknown")
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
@@ -186,8 +186,8 @@ def measure(args, origin):
                 record["response_class"] = "invalid"
         return record
 
-    if args.scenario == "readyz":
-        status, headers, body, seconds = fetch(origin, "/readyz", timeout=args.timeout)
+    if args.scenario == "ready":
+        status, headers, body, seconds = fetch(origin, "/ready", timeout=args.timeout)
         record["elapsed_ms"] = elapsed_ms(seconds)
         redirect = classify_status(status)
         if redirect:

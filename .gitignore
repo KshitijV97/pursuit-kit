@@ -12,3 +12,10 @@ test-results/
 # Locally installed agent skills and their generated lockfile
 /.agents/skills/
 /skills-lock.json
+
+# OpenTofu working files. State and variables name real projects and accounts.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan

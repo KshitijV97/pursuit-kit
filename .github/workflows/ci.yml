@@ -78,6 +78,24 @@ jobs:
       - name: Smoke-test the runtime image
         run: python3 scripts/smoke_container.py --image pursuit-kit:ci
 
+  infrastructure:
+    # Offline checks only: the provider is mocked and no cloud account is used.
+    name: Infrastructure checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.14
+      - name: Check, validate and test the OpenTofu configuration
+        working-directory: deploy/cloud-run/infra
+        run: |
+          tofu fmt -check
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
+          tofu test
+
   sanity:
     # This existing required name gates a short browser sanity run only.
     name: Regression gate

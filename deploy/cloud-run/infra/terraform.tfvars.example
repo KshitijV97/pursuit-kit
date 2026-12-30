@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars, which Git ignores.
+project         = "YOUR-PROJECT-ID"
+region          = "YOUR-REGION"
+billing_account = "000000-000000-000000"

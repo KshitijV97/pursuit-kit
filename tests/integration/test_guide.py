@@ -146,7 +146,7 @@ class APIServer:
         self.server.server_close()
 
     def ready_records(self):
-        return [item for item in self.requests if item["path"] == "/readyz"]
+        return [item for item in self.requests if item["path"] == "/ready"]
 
 
 def free_port():
@@ -242,7 +242,7 @@ class GuideHttp(unittest.TestCase):
             self.assertIn("What you approve", page.content())
             self.assertIn("Clone and start the local app", page.content())
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
-            self.assertEqual(static.requests.count("/readyz"), 0)
+            self.assertEqual(static.requests.count("/ready"), 0)
             browser.close()
 
 
@@ -306,7 +306,7 @@ class GuideBrowser(unittest.TestCase):
             self.assertEqual(len(google.requests), 1)
             request = google.requests[0]
             self.assertEqual(request["method"], "GET")
-            self.assertEqual(request["path"], "/readyz")
+            self.assertEqual(request["path"], "/ready")
             self.assertEqual(request["query"], "")
             self.assertEqual(request["headers"].get("origin"), static.origin)
             self.assertNotIn("authorization", request["headers"])
@@ -333,7 +333,7 @@ class GuideBrowser(unittest.TestCase):
                     page.get_by_role("button", name="Connect", exact=True).click()
                     wait_state("unavailable")
                     self.assertEqual(len(google.requests), 1)
-                    self.assertEqual(google.requests[0]["path"], "/readyz")
+                    self.assertEqual(google.requests[0]["path"], "/ready")
                     self.assertNotIn("is ready", page.locator("#readiness-message").inner_text())
                     self.assertTrue(page.locator("#retry-button").is_visible())
 

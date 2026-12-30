@@ -28,7 +28,7 @@ required approvals.
 | M4b | Complete | Not started | Not started | Staging verification |
 | M4c | Deferred | — | — | Follow-up only |
 | M5 | Complete | Not started | Not started | Track B chosen; Claude Code to start M6 operator gate |
-| M6 | Runbook ready | Not started | Not started | Operator provisioning and approval |
+| M6 | Runbook and OpenTofu setup ready | Not started | Not started | Owner runs the [Google Cloud setup](../../deploy/cloud-run/m6-setup.md) |
 | M7 | Runbook ready | Not started | Not started | Operator cutover and rollback drill |
 
 ## M0 — Baseline and contracts
@@ -441,7 +441,22 @@ run printed full nonsecret commands and no secret values.)
 - No `--apply` was run. No cloud login, provisioning, push, deploy, email send,
   spend or merge occurred.
 - M6/M7 staging/live evidence is pending operator approval and real accounts.
-- CI has not run on a pull request from this checkout yet.
+- CI passed on [PR #69](https://github.com/KshitijV97/pursuit-kit/pull/69), which is merged to `main`.
+
+## Pre-M6 review
+
+A review of M0–M5 before provisioning found these gaps. All are fixed locally.
+None has been checked on Cloud Run yet. Entries above keep the old route names.
+
+| Gap | Effect on M6 | Fix |
+| --- | --- | --- |
+| Health routes were `/healthz` and `/readyz` | Cloud Run [reserves some paths ending in `z`](https://docs.cloud.google.com/run/docs/known-issues), so the guide and smoke checks could fail | Renamed to `/health` and `/ready`, with a test against such paths |
+| Unhandled exceptions printed their message and traceback through Uvicorn's own log handler | Exception text can hold query values or career data | The log keeps only the exception type and code location |
+| `build.py` reported the local image ID as the digest to deploy, and nothing pushed the image | A release with that value would fail | `--push` publishes the image and prints the registry digest |
+| `smoke.py` could not reach a private service | No check was possible before public access | `--identity-token-env` |
+| Examples used one database secret for bootstrap and runtime | The app could have received the login that creates tables | Separate `pursuit-email-db-admin` secret, readable only by the bootstrap account |
+| No instructions for creating the project resources | Manual, unreviewed setup | [`infra/`](../../deploy/cloud-run/infra/main.tf) and the [setup guide](../../deploy/cloud-run/m6-setup.md) |
+| `bootstrap.py` and `rollback.py` showed a Python traceback when `gcloud` failed | Confusing during an incident | They report an error and exit 2 |
 
 ## M6 / M7 — Operator runbooks
 

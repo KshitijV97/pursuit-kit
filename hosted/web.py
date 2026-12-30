@@ -114,7 +114,7 @@ class Readiness:
 
 
 class ReadinessGate:
-    exempt = frozenset({"/healthz", "/readyz", "/style.css", "/resume.css", "/print.js", "/career.js"})
+    exempt = frozenset({"/health", "/ready", "/style.css", "/resume.css", "/print.js", "/career.js"})
 
     def __init__(self, app, readiness):
         self.app = app
@@ -1016,10 +1016,11 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         return page("Could not continue", f'<p role="alert">{escape(str(exc.detail if isinstance(exc, HTTPException) else exc))}</p>'
                     '<p><a href="/">Return to your workspace</a></p>', status)
 
-    async def healthz(request):
+    # Cloud Run reserves some paths ending in "z", so do not use /healthz or /readyz.
+    async def health(request):
         return JSONResponse({"status": "alive"}, headers={"Cache-Control": "no-store"})
 
-    async def readyz(request):
+    async def ready(request):
         ready = await readiness.ensure()
         headers = {"Cache-Control": "no-store"}
         if config.guide_origin:
@@ -1063,7 +1064,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     ]
     app = Starlette(routes=[
         Route("/", home), *account_routes,
-        Route("/healthz", healthz), Route("/readyz", readyz),
+        Route("/health", health), Route("/ready", ready),
         Route("/auth/google", google_login), Route("/auth/google/callback", auth_callback),
         Route("/sign-out", sign_out, methods=["POST"]),
         Route("/career.js", asset), Route("/career", career_request, methods=["POST"]),

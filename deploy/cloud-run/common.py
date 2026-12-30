@@ -12,11 +12,13 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 ENVIRONMENT = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 PROJECT = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
-REGION = re.compile(r"[a-z]+-[a-z]+[0-9]")
+REGION = re.compile(r"[a-z]+-[a-z]+[0-9]+")
 SERVICE = re.compile(r"[a-z][a-z0-9-]{0,48}")
 SHA = re.compile(r"[0-9a-f]{40}")
 SECRET_REF = re.compile(r"[a-z][a-z0-9-]{0,62}:[0-9]{1,10}")
 IMAGE_DIGEST = re.compile(r"[A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64}")
+REPOSITORY = re.compile(r"(?P<region>[a-z]+-[a-z]+[0-9]+)-docker\.pkg\.dev/(?P<project>[a-z][a-z0-9-]{4,28}[a-z0-9])"
+                        r"/[a-z][a-z0-9-]{0,62}/[a-z0-9][a-z0-9-]{0,62}")
 REVISION = re.compile(r"[a-z][a-z0-9-]{0,62}")
 ACCOUNT = re.compile(r"[a-z][a-z0-9-]{4,28}@[a-z][a-z0-9-]{4,28}\.iam\.gserviceaccount\.com")
 ROLE = re.compile(r"[a-z_][a-z0-9_]{0,62}")
@@ -105,6 +107,16 @@ def validate_secret_ref(value, label):
 def validate_image_digest(value):
     require(value, "image digest", IMAGE_DIGEST,
             "Use a reviewed image digest: repository@sha256:<64 hex>, never a tag.")
+    return value
+
+
+def validate_repository(value, *, project, region):
+    """Accept only this project's Artifact Registry image path, without a tag."""
+    match = REPOSITORY.fullmatch(value or "")
+    if not match:
+        raise ReleaseError("Set --push to REGION-docker.pkg.dev/PROJECT/REPOSITORY/IMAGE without a tag.")
+    if match["project"] != project or match["region"] != region:
+        raise ReleaseError("The --push repository must be in the target --project and --region.")
     return value
 
 

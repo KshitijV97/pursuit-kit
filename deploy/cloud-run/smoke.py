@@ -38,6 +38,8 @@ def build_parser():
     parser.add_argument("--guide-origin", default="", help="Expected Pages origin for readiness CORS")
     parser.add_argument("--bearer-token-env", default="",
                         help="Environment variable name holding a synthetic valid MCP bearer token")
+    parser.add_argument("--identity-token-env", default="",
+                        help="Environment variable name holding a Google identity token, for a still-private service")
     return parser
 
 
@@ -53,37 +55,47 @@ def run(argv=None):
             raise ReleaseError("Apply requires --expected-origin.")
         lines = [
             f"origin={origin or '<expected-origin>'}",
-            "GET /healthz expects 200 JSON status alive and no-store",
-            "GET /readyz expects 200 JSON status ready and no-store",
+            "GET /health expects 200 JSON status alive and no-store",
+            "GET /ready expects 200 JSON status ready and no-store",
             "GET /.well-known/oauth-authorization-server expects issuer equal to origin",
             "GET /.well-known/oauth-protected-resource and /mcp expect resource origin/mcp",
             "POST /mcp without token and with a bad token expect application 401 challenge",
         ]
         if args.guide_origin:
-            lines.append(f"GET /readyz with Origin {args.guide_origin} expects exact CORS permission")
-            lines.append("GET /readyz with an unlisted Origin expects no CORS permission")
+            lines.append(f"GET /ready with Origin {args.guide_origin} expects exact CORS permission")
+            lines.append("GET /ready with an unlisted Origin expects no CORS permission")
         if args.bearer_token_env:
             lines.append(f"POST /mcp with a synthetic token from {args.bearer_token_env} expects 200")
+        if args.identity_token_env:
+            lines.append(f"private service: Google identity token from {args.identity_token_env} is sent as "
+                         "X-Serverless-Authorization, so the app still sees its own Authorization header")
         print_plan("smoke", target, lines)
         if not args.apply:
             return 0
         if args.bearer_token_env and not os.environ.get(args.bearer_token_env):
             raise ReleaseError("The bearer token environment variable is not set.")
+        if args.identity_token_env and not os.environ.get(args.identity_token_env):
+            raise ReleaseError("The identity token environment variable is not set.")
+        platform = {"X-Serverless-Authorization": "Bearer " + os.environ[args.identity_token_env]} \
+            if args.identity_token_env else {}
         token = os.environ.get(args.bearer_token_env, "") if args.bearer_token_env else ""
 
-        status, headers, body = request(origin + "/healthz")
-        check(status == 200 and json.loads(body) == {"status": "alive"}, "/healthz response")
-        check(headers.get("Cache-Control") == "no-store", "/healthz cache policy")
-        status, headers, body = request(origin + "/readyz")
-        check(status == 200 and json.loads(body) == {"status": "ready"}, "/readyz response")
-        check(headers.get("Cache-Control") == "no-store", "/readyz cache policy")
-        status, headers, body = request(origin + "/.well-known/oauth-authorization-server")
+        def call(path, *, headers=None, **options):
+            return request(origin + path, headers={**platform, **(headers or {})}, **options)
+
+        status, headers, body = call("/health")
+        check(status == 200 and json.loads(body) == {"status": "alive"}, "/health response")
+        check(headers.get("Cache-Control") == "no-store", "/health cache policy")
+        status, headers, body = call("/ready")
+        check(status == 200 and json.loads(body) == {"status": "ready"}, "/ready response")
+        check(headers.get("Cache-Control") == "no-store", "/ready cache policy")
+        status, headers, body = call("/.well-known/oauth-authorization-server")
         metadata = json.loads(body)
         check(status == 200 and metadata["issuer"].rstrip("/") == origin, "issuer discovery")
         for field in ("authorization_endpoint", "token_endpoint", "registration_endpoint"):
             check(metadata.get(field, "").startswith(origin + "/"), f"discovery {field}")
         for path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"):
-            status, headers, body = request(origin + path)
+            status, headers, body = call(path)
             payload = json.loads(body)
             check(status == 200 and payload["resource"] == origin + "/mcp", path)
             check([item.rstrip("/") for item in payload["authorization_servers"]] == [origin],
@@ -92,22 +104,22 @@ def run(argv=None):
         mcp_headers = {"Content-Type": "application/json",
                        "Accept": "application/json, text/event-stream",
                        "MCP-Protocol-Version": "2025-11-25"}
-        status, headers, body = request(origin + "/mcp", method="POST", body=probe, headers=mcp_headers)
+        status, headers, body = call("/mcp", method="POST", body=probe, headers=mcp_headers)
         check(status == 401 and "Bearer" in headers.get("WWW-Authenticate", ""), "MCP unauth challenge")
-        status, headers, body = request(origin + "/mcp", method="POST", body=probe,
-                                        headers={**mcp_headers, "Authorization": "Bearer invalid-smoke-token"})
+        status, headers, body = call("/mcp", method="POST", body=probe,
+                                   headers={**mcp_headers, "Authorization": "Bearer invalid-smoke-token"})
         check(status == 401 and "Bearer" in headers.get("WWW-Authenticate", ""), "MCP bad-token challenge")
         if args.guide_origin:
-            status, headers, body = request(origin + "/readyz", headers={"Origin": args.guide_origin})
+            status, headers, body = call("/ready", headers={"Origin": args.guide_origin})
             check(status == 200 and headers.get("Access-Control-Allow-Origin") == args.guide_origin,
                   "guide CORS permission")
             check("Origin" in headers.get("Vary", ""), "guide CORS Vary")
-            status, headers, body = request(origin + "/readyz",
-                                            headers={"Origin": "https://unlisted.example.test"})
+            status, headers, body = call("/ready",
+                                   headers={"Origin": "https://unlisted.example.test"})
             check("Access-Control-Allow-Origin" not in headers, "unlisted CORS permission")
         if token:
-            status, headers, body = request(origin + "/mcp", method="POST", body=probe,
-                                            headers={**mcp_headers, "Authorization": "Bearer " + token})
+            status, headers, body = call("/mcp", method="POST", body=probe,
+                                   headers={**mcp_headers, "Authorization": "Bearer " + token})
             check(status == 200 and b'"result"' in body, "valid bearer reaches MCP")
         print("Smoke checks passed for " + origin)
         return 0

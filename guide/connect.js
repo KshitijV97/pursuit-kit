@@ -112,7 +112,7 @@
       attempt.abort();
     }, timeoutMs);
     try {
-      var response = await fetch(workspace.origin + "/readyz", {
+      var response = await fetch(workspace.origin + "/ready", {
         method: "GET",
         credentials: "omit",
         referrerPolicy: "no-referrer",

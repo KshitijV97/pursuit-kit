@@ -252,7 +252,7 @@ class ConnectionWait(unittest.TestCase):
         started = time.monotonic()
         self.assertEqual(wait_until_ready(FakeHTTP(), Event(), budget=0.5), "ready")
         self.assertLess(time.monotonic() - started, 0.5)
-        self.assertEqual([path for path, _ in calls], ["/readyz", "/readyz"])
+        self.assertEqual([path for path, _ in calls], ["/ready", "/ready"])
         self.assertTrue(all(0 < timeout <= 0.5 for _, timeout in calls))
 
         interval_calls = []
@@ -280,7 +280,7 @@ class ConnectionWait(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 0.5)
         self.assertEqual(wait_until_ready(Slow(), Event(), budget=0.02), "timeout")
 
-    def test_old_server_without_readyz_does_not_block_login(self):
+    def test_old_server_without_ready_does_not_block_login(self):
         class Old:
             def get(self, path, timeout=None):
                 return SimpleNamespace(status_code=404, headers={}, json=lambda: {})

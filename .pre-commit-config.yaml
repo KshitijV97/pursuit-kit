@@ -37,7 +37,7 @@ repos:
         name: keep private files out of Git
         language: fail
         entry: These files can hold career notes, resumes or keys. Unstage them with git restore --staged.
-        files: '(^|/)\.pursuit-kit/|(^|/)\.env(\..+)?$|(^|/)harness\.env$|^career-notes\.md$|^opencode\.json$'
+        files: '(^|/)\.pursuit-kit/|(^|/)\.env(\..+)?$|(^|/)harness\.env$|^career-notes\.md$|^opencode\.json$|\.tfstate(\..+)?$|\.tfvars$|\.tfplan$'
         exclude: '(^|/)\.env\.example$'
       - id: docs-links
         name: check links between docs
