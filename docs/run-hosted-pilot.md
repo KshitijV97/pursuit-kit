@@ -1,6 +1,6 @@
 # Run the hosted workspace
 
-The hosted app is separate from the local workspace. Both modes use Supabase Auth, a TOTP authenticator and a shared MCP endpoint. Choose private self-registration, a pre-provisioned private user or the Stripe test pilot. The local app continues to run with `python3 app.py`.
+The hosted app is separate from the local workspace. For free multi-user signup with Google, follow [public deployment](public-google.md#deploy-the-open-service). The private and paid modes below use Supabase Auth, a TOTP authenticator and a shared MCP endpoint. Choose private self-registration, a pre-provisioned private user or the Stripe test pilot. The local app continues to run with `python3 app.py`.
 
 ## Private workspace on the free tiers
 

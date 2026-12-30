@@ -6,6 +6,8 @@ Find relevant experience, spot gaps and trace each drafted bullet back to your n
 
 [Try it locally](#clone-and-start) · [Connect Codex, Claude Code or OpenCode](docs/ai-clients.md) · [User guide](docs/user-guide.md)
 
+[Connect to the public workspace](https://pursuit-kit-public.onrender.com/connect) with Google to use Pursuit Kit from Codex, Claude Code, OpenCode, Antigravity or a supported web chat. No local installation is needed. See the [setup and plugin guide](docs/public-google.md) for details.
+
 ## From job posting to resume
 
 | Step | What you do |

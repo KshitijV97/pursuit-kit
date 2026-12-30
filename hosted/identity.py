@@ -13,6 +13,23 @@ class IdentityError(ValueError):
     pass
 
 
+def verify_google_session(identity, token, claims):
+    """Require a verified provider identity, never user-editable profile metadata."""
+    if (claims.get("app_metadata", {}).get("provider") != "google"
+            or not any(entry.get("method") == "oauth" for entry in claims.get("amr", []))):
+        raise IdentityError("Sign in with Google to continue.")
+    user = identity.call("GET", "/user", token=token)
+    email = (claims.get("email") or "").lower()
+    if (email and user.get("id") == claims["sub"] and user.get("email_confirmed_at")
+            and (user.get("email") or "").lower() == email):
+        for linked in user.get("identities", []):
+            data = linked.get("identity_data") or {}
+            if (linked.get("provider") == "google" and data.get("email_verified") is True
+                    and (data.get("email") or "").lower() == email):
+                return
+    raise IdentityError("Use a verified Google account to continue.")
+
+
 class AuthRequestError(IdentityError):
     """Only fixed operation names and recognized codes may cross this boundary."""
 

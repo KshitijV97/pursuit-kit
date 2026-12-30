@@ -1,0 +1,48 @@
+<section class="panel">
+  <h2>One server for every client</h2>
+  <p>Add this remote MCP server to your AI client. Choose automatic OAuth and sign in with Google when prompted. No local Pursuit Kit installation is needed.</p>
+  <label>Server URL<input readonly value="{endpoint}" spellcheck="false"></label>
+  <p>Use the same Google account in each client to keep your notes and resumes together. Check the return address and approve only connections you started.</p>
+</section>
+<div class="dashboard">
+  <section class="panel">
+    <h2>Choose a coding client</h2>
+    <details open><summary>Codex</summary>
+      <p>In Settings → MCP servers, add a Streamable HTTP server named pursuit-kit. Paste the server URL, save and choose Authenticate.</p>
+    </details>
+    <details><summary>Antigravity</summary>
+      <p>In Plugins → Installed → MCP Servers, add a custom server with the URL above. Select Automatic OAuth, then authenticate.</p>
+    </details>
+    <details><summary>OpenCode</summary>
+      <p>Run <code>opencode mcp add --global pursuit-kit --url {endpoint}</code> and then <code>opencode mcp auth pursuit-kit</code>.</p>
+    </details>
+    <details><summary>Claude Code</summary>
+      <p>Run this command, then use <code>/mcp</code> to authenticate.</p>
+      <code>claude mcp add --scope user --transport http pursuit-kit {endpoint}</code>
+    </details>
+  </section>
+  <aside class="panel">
+    <h2>Use a web chat</h2>
+    <p>Availability depends on the account, region and workspace permissions.</p>
+    <details><summary>Claude.ai</summary>
+      <p>Open Connectors, select Add custom connector and enter the name and server URL. Choose Connect.</p>
+    </details>
+    <details><summary>ChatGPT</summary>
+      <p>In Plugins, choose + → Add custom MCP server. Use OAuth and automatic registration. Your workspace administrator may need to add it first.</p>
+    </details>
+    <details><summary>Gemini</summary><p>{gemini}</p></details>
+  </aside>
+</div>
+<section class="panel">
+  <h2>Start in chat</h2>
+  <p>On first connection, enter your name. To import a resume in chat, allow connected apps to access your career notes. You can change this later in <a href="/profile">Career profile</a>.</p>
+  <p>Attach your resume or paste the text and ask your client to do the following.</p>
+  <blockquote>Use Pursuit Kit to import my resume. Show me the evidence and ask me about any conflicting claims before saving decisions.</blockquote>
+  <p>Once you confirm the facts, share a public job link or paste the posting.</p>
+  <blockquote>Read this job posting and use Pursuit Kit to draft a resume with citations. Show me the saved draft and any unsupported claims before approval.</blockquote>
+  <p>Your AI client reads the link. If it cannot access the page, paste the duties and qualifications. Review the draft and approve the exact revision before requesting PDF and Word downloads.</p>
+  <details><summary>Optional plugin packages</summary>
+    <p>These ZIP files contain configuration for this server. Use them for local plugin testing or distribution through your own marketplace. Skip this if you added the server directly.</p>
+    <a href="/plugins/codex.zip">Codex</a> · <a href="/plugins/claude-code.zip">Claude Code</a> · <a href="/plugins/antigravity.zip">Antigravity</a>
+  </details>
+</section>

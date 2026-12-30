@@ -109,11 +109,12 @@ This diagram shows logical relationships. Auth users are managed by Supabase. Ap
 | Local profile and inputs | POST `/api/profile`, `/api/career`, `/api/extract`, `/api/job-match`. References use `/api/references` and its reuse, confirm and remove actions. GET `/api/references/{id}/bullets` for review. |
 | Local drafting | POST `/api/harness/context` retrieves evidence. POST `/api/generate` accepts client-written `agentDraft` or uses configured generation. GET `/api/runs/{id}` retrieves a run. |
 | Local edits | POST under `/api/runs/` for bullet-editor, bullet, shorten-bullet, discard-proposal and revise. POST `/api/approve` approves the reviewed revision. |
-| Hosted identity | GET and POST `/sign-up`, `/sign-in`, `/authenticator`, `/reset-password`, `/reset-password/finish`. POST `/sign-out`. See [redirect map](system.md#where-the-browser-goes) for callbacks. |
+| Public Google identity | GET `/sign-up` or `/sign-in`, `/auth/google`, `/auth/google/callback`, `/connect` and `/plugins/{client}.zip`. POST `/sign-out`. Password, TOTP and billing routes are absent. |
+| Private and paid identity | GET and POST `/sign-up`, `/sign-in`, `/authenticator`, `/reset-password`, `/reset-password/finish`. POST `/sign-out`. See [redirect map](system.md#where-the-browser-goes) for callbacks. |
 | Hosted profile | GET and POST `/profile`. POST `/career` for review actions. GET `/account/data` downloads a JSON snapshot of profile and resumes, excluding auth credentials. |
 | Hosted MCP | GET `/.well-known/oauth-authorization-server` for discovery. Registration, authorization and token exchange use `/register`, `/authorize`, `/token`. Consent uses `/connect/client`. POST `/connect/disconnect` revokes access. Protected tools use `/mcp`. |
 | Hosted drafts and exports | GET and POST `/runs/{id}` for owner review and edits. Both deployments serve approved `/print/{id}` and `/docx/{id}`. Print returns HTML for browser PDF output. Hosted `/download/{ticket}` streams a single approved file to anyone holding its temporary URL. Keep URLs out of logs. |
-| Optional billing | POST `/billing/checkout`, `/billing/portal`, `/billing/webhook` in Stripe test mode. These routes are absent in private mode. |
+| Optional billing | POST `/billing/checkout`, `/billing/portal`, `/billing/webhook` in Stripe test mode. These routes are absent in private and public Google modes. |
 
 Use the browser or MCP contract for normal integration. The local JSON API and hosted forms have different authentication and payload formats. Hosted form bodies require a valid CSRF token and a bounded content length. Expect unauthorized access to protected data to fail, unknown or unowned runs to be unavailable, and unapproved exports to return a conflict. Reload stale versions before retrying any mutation.
 
@@ -131,7 +132,8 @@ For release checks, run [the tests](testing.md), confirm the signup screen loads
 | `DATABASE_URL` | PostgreSQL in public deployments. SQLite is supported for local testing of ordinary modes. The private signup trigger requires Supabase Postgres. |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Auth endpoint and public project API key. The server verifies signed user tokens independently. |
 | `HOSTED_COOKIE_KEY` | Fernet key for browser state, recovery and download tickets. Rotation invalidates outstanding cookies and sealed tickets. |
-| `PURSUIT_OWNER_ID`, `PURSUIT_OWNER_EMAIL` | Set both for private mode. The ID is a pre-existing UUID or the literal `signup` after installing the trigger. Leave both empty only for the paid pilot. |
+| `PURSUIT_OWNER_ID`, `PURSUIT_OWNER_EMAIL` | Set both for private mode. The ID is a pre-existing UUID or the literal `signup` after installing the trigger. Leave both empty for public Google signup and the paid pilot. |
+| `PURSUIT_PUBLIC_GOOGLE` | Set to `true` for [free Google signup](public-google.md). Requires a dedicated service without owner, recovery or Stripe settings. |
 | `GOOGLE_LOGIN_ENABLED`, `RECOVERY_EMAIL_ENABLED` | Set to `true` only after provider and redirect configuration. |
 | `CLAUDE_REDIRECT_URI`, `CHATGPT_REDIRECT_URI`, `GEMINI_REDIRECT_URI`, `OPENCODE_REDIRECT_URI` | Distinct exact MCP callbacks. Gemini requires explicit configuration. OpenCode uses a loopback port. |
 | `CODEX_CALLBACK_PORT`, `CLAUDE_CODE_CALLBACK_PORT` | Defaults 19877 and 19878. Use different unprivileged ports for all three desktop callbacks, including OpenCode. |

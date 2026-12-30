@@ -31,10 +31,11 @@ The operator sets `PUBLIC_URL`, or Render supplies `RENDER_EXTERNAL_URL`. [Rende
 
 | Starting action | Destination and return | Why |
 | --- | --- | --- |
-| Confirm standalone signup | Supabase verification endpoint → site `/sign-up/confirmed` → `/sign-in` | Confirm the address, then sign in. |
-| Sign up from Codex | `/authorize` → `/connect/client` → `/sign-in` → `/sign-up` → email → `/sign-up/confirmed` → `/authenticator` → consent → Codex | The initiating browser holds the signup PKCE verifier and pending request in an encrypted cookie. The email exchange starts an MFA challenge. Only verified users can approve the separate client grant. |
+| Public Google signup | Client → consent → Google through Supabase → `/auth/google/callback` → consent → registered client | A verified Google identity creates or opens a workspace. New users can enter a name and enable career imports on the consent screen. |
+| Confirm standalone private signup | Supabase verification endpoint → site `/sign-up/confirmed` → `/sign-in` | Confirm the address, then sign in. |
+| Private signup from Codex | `/authorize` → `/connect/client` → `/sign-in` → `/sign-up` → email → `/sign-up/confirmed` → `/authenticator` → consent → Codex | The initiating browser holds the signup PKCE verifier and pending request in an encrypted cookie. The email exchange starts an MFA challenge. Only verified users can approve the separate client grant. |
 | Recover password in private mode | Supabase verification → site `/reset-password/callback/{ticket}` → `/authenticator` → `/reset-password/finish` | Exchange the provider code, verify the factor and set a new password. |
-| Optional Google login | Site `/auth/google` → Supabase → Google → Supabase → site `/auth/google/callback` | Authenticate the account, then require MFA. Google must be configured separately. |
+| Optional Google login in private or paid mode | Site `/auth/google` → Supabase → Google → Supabase → site `/auth/google/callback` | Authenticate the account, then require MFA. Google must be configured separately. |
 | Connect a remote client | Site `/authorize` → `/connect/client` → sign-in if needed → consent → client's exact registered callback | Authorize that client to use MCP. |
 | Review a draft | Hosted `/runs/{id}` or local `/#history` | Use the browser or review and approve hosted drafts in chat. |
 
@@ -72,7 +73,7 @@ sequenceDiagram
     end
 ```
 
-The public signup page checks the invited address before calling Auth. The database trigger also enforces the restriction on direct Auth registrations. New and existing hosted sessions require a signed token at assurance level `aal2` for workspace access. The one-hour encrypted session cookie uses HttpOnly, SameSite Lax and Secure in HTTPS deployments. POST forms check a session token and reject a supplied foreign or null origin. The same-origin referrer policy preserves the Origin header on ordinary same-origin submissions.
+The private signup page checks the invited address before calling Auth. The database trigger also enforces the restriction on direct Auth registrations. Private and paid sessions require a signed token at assurance level `aal2`. Public sessions use a separate cookie stage after verifying a Google OAuth login, the Supabase subject and the provider-confirmed email. The one-hour encrypted session cookie uses HttpOnly, SameSite Lax and Secure in HTTPS deployments. POST forms check a session token and reject a supplied foreign or null origin. The same-origin referrer policy preserves the Origin header on ordinary same-origin submissions.
 
 ## Password recovery
 
@@ -163,7 +164,7 @@ sequenceDiagram
     S->>D: Save draft with Codex attribution
 ```
 
-The default Codex callback is `http://127.0.0.1:19877/callback/{id}`. The ID is the URL-safe Base64 encoding of the first nine bytes of SHA-256 of the canonical MCP URL, as used by Codex dynamic registration. Claude Code uses `http://localhost:19878/callback`. Both use exact matching. Changing either port disables registrations using the old callback. See [client setup](ai-clients.md#codex-and-claude-code).
+The default Codex callback is `http://127.0.0.1:19877/callback/{id}`. The ID is the URL-safe Base64 encoding of the first nine bytes of SHA-256 of the canonical MCP URL, as used by Codex dynamic registration. Claude Code uses `http://localhost:19878/callback`. Both use exact matching. Private and paid deployments pin these ports. Public Google deployments allow a client-selected unprivileged port at registration and bind the exact URI to the grant. See [client setup](ai-clients.md#codex-and-claude-code).
 
 ```mermaid
 sequenceDiagram

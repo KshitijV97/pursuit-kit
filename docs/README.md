@@ -6,6 +6,7 @@ Start with the outcome you want. The first four guides describe the current impl
 
 | Goal | Read |
 | --- | --- |
+| Sign up with Google or deploy a free multi-user server | [Public access, web chats and plugins](public-google.md) |
 | Start from Codex or Claude Code on macOS | [Private harness onboarding](desktop-onboarding.md) |
 | Create a private account, reconcile sources and produce a resume | [User guide](user-guide.md) |
 | Connect Codex, Claude Code, OpenCode or a browser chat | [Client commands, OAuth and tool permissions](ai-clients.md) |
@@ -19,10 +20,10 @@ Start with the outcome you want. The first four guides describe the current impl
 
 ## Choose a workspace
 
-| Capability | Local app and stdio MCP | Hosted private workspace |
+| Capability | Local app and stdio MCP | Hosted workspace |
 | --- | --- | --- |
 | Storage | Files under the checkout's `.pursuit-kit/` | Supabase Postgres |
-| Identity | Trusted processes on your computer | Invited account, email confirmation, authenticator, per-client consent |
+| Identity | Trusted processes on your computer | Public Google signup or private account with MFA. Each connection requires consent. |
 | Drafting | Client model via MCP or manual handoff. Optional OpenCode Go from the local UI | Client model via remote MCP |
 | Career sources | Markdown notes, excerpts and local reference files | Profile and source excerpts |
 | Review | Local browser, history and editable copies | Chat or authenticated review page and account history |

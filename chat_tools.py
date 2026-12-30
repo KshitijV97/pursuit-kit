@@ -18,7 +18,8 @@ For a profile comparison, use review_career. Compare dates, ownership, titles, o
 across the sources in each role. Do not treat an omission as a contradiction. Show the exact excerpts
 and ask the user about discrepancies. For differently worded versions of one fact, use compare_career
 before resolve_career. Never choose a disputed fact yourself. Use the latest revision for each change.
-For drafting, call prepare_resume with the posting, write the bullets yourself, then call submit_resume.
+For a job link, read the public posting in the client. If unavailable, ask for the duties and qualifications.
+Call prepare_resume with the posting text, write the bullets yourself, then call submit_resume.
 Use both pages fully when relevant evidence allows, unless the user or posting specifies a different length.
 Give work experience priority. Use space for distinct examples of ownership, technical decisions, leadership
 and outcomes, then the strongest related projects. Avoid filler, repetitive bullets and oversized spacing.
@@ -88,7 +89,8 @@ def register_tools(mcp, identity, career_action, prepare, submit, workspace_url)
 
     @mcp.tool(annotations=READ)
     def prepare_resume(job_description: str) -> dict:
-        """Retrieve matched evidence. Write the resume in this chat using the exact evidence IDs.
+        """Pass the posting text, including duties and qualifications. Read any job link in the client
+        or ask the user to paste the posting. Write the resume in this chat using the exact evidence IDs.
         Follow drafting_guide when present, including Summary and project selection. Omit automatic sections.
         Use up to four concise bullets per role. Call submit_resume."""
         owner, client = identity()

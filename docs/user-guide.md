@@ -1,5 +1,9 @@
 # From first visit to approved resume
 
+## Start with Google
+
+On a [public deployment](public-google.md), open the operator's `/connect` page or register its `/mcp` endpoint in your AI client. Sign in with Google, enter your resume name and choose whether to allow imports from chat. Follow the steps below for your career evidence and resume.
+
 ## Start privately
 
 **Codex or Claude Code on macOS.** Ask `pursuit-kit-harness` to start onboarding. Follow the [desktop guide](desktop-onboarding.md) to complete signup, MFA and profile setup.

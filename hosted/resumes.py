@@ -7,7 +7,7 @@ import career
 from sqlalchemy import select
 
 from app import (
-    DraftEvidenceError, MAX_BULLETS, PROFILE_FIELDS, UserError, active_bullets, attach_project_details,
+    DraftEvidenceError, MAX_BULLETS, PROFILE_FIELDS, SOURCE_LINK, UserError, active_bullets, attach_project_details,
     check_current_evidence, complete_core_sections, confirmed_note, display_job_brief, draft_eligible, editor_wording,
     evidence, model_evidence, ordered_resume_bullets, profile_sections, reuse_identity, safe_link, section_for_source, text, validate_draft,
 )
@@ -25,11 +25,15 @@ def workspace(session, owner, *, paid=False, locked=False):
 
 
 def review_inputs(profile, job):
-    job = text(job, 36000, "Job description")
+    job = SOURCE_LINK.sub(" ", text(job, 36000, "Job description")).strip()
     if len(job) < 20:
-        raise UserError("Paste the job duties and qualifications first.")
-    notes = evidence(career.review(profile.get("career", ""), profile.get("review", {}))[1])
+        raise UserError("Include the posting text. Read the job link in your AI client or paste the duties and qualifications.")
+    review, combined = career.review(profile.get("career", ""), profile.get("review", {}))
+    notes = evidence(combined)
     records = [item for item in notes if draft_eligible(item) and section_for_source(item)]
+    if not records and review["pending"]:
+        raise UserError("Your imported facts need review. Open Career profile or use review_career "
+                        "with career access enabled. Confirm relevant facts before drafting.")
     if not profile.get("name") or not records:
         raise UserError("Save your name and career notes on the website first.")
     brief, ranked = match_job(job, records)
