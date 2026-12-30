@@ -1,11 +1,11 @@
 # Desktop onboarding on a Mac
 
-Sign up for a **private** Pursuit Kit workspace from Codex or Claude Code without using its website. A private window on your Mac handles your password, authenticator and profile, so none of it passes through the chat.
+Sign up for a Pursuit Kit workspace with email signup from Codex or Claude Code without using its website. A private window on your Mac handles your password, authenticator and profile, so none of it passes through the chat.
 
 > [!NOTE]
-> This works with private workspaces that use an email and password. For the public Google service, [connect your client directly](ai-clients.md#public-service).
+> This works with open email registration and private invitations. For the public Google service, [connect your client directly](ai-clients.md#public-service).
 
-You need macOS with a graphical desktop, Python 3.12, your invited email, an authenticator app, and the workspace and Supabase addresses from your operator.
+You need macOS with a graphical desktop, Python 3.12, your email, an authenticator app, and the workspace and Supabase addresses from your operator or **Mac setup details** on the workspace homepage. Private servers require the invited address.
 
 ## Install
 
@@ -37,7 +37,7 @@ Restart the client. The installer leaves an existing `pursuit-kit-harness` entry
 
 1. In a new session, ask **"Use pursuit-kit-harness to start onboarding."**
 2. Check the client and address at the top of the window. Choose **Create account**, or **Sign in** if you already have one.
-3. Enter your invited email and a password of at least 12 characters.
+3. Enter your email and a password of at least 12 characters.
 4. In your email, **copy** the confirmation link without opening it. Paste it into the window.
 5. Scan the QR code with your authenticator app and enter the six-digit code.
 6. Fill in your profile. Decide whether connected apps may read and edit your [career notes](ai-clients.md#permissions).

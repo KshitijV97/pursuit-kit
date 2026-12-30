@@ -10,7 +10,7 @@ Pursuit Kit turns your career notes and a job posting into a tailored resume. Ev
 | --- | --- |
 | Go from career notes to a finished resume | [User guide](user-guide.md) |
 | Use Pursuit Kit from Codex, Claude, ChatGPT or another AI client | [Connect an AI client](ai-clients.md) |
-| Sign up for a private workspace from a Mac without using the website | [Desktop onboarding](desktop-onboarding.md) |
+| Sign up for an email-based workspace from a Mac without using the website | [Desktop onboarding](desktop-onboarding.md) |
 
 **I want to run or change it**
 
@@ -40,7 +40,7 @@ flowchart TD
 | | Local app | Hosted workspace |
 | --- | --- | --- |
 | **Where data lives** | `.pursuit-kit/` in your checkout | PostgreSQL on the server |
-| **Sign-in** | None. It only listens on your computer. | Google on the public service. Email, password and authenticator app on private ones. |
+| **Sign-in** | None. It only listens on your computer. | Google on the public service. Email, password and authenticator app on email signup and private servers. |
 | **Who writes the draft** | Your AI client, or OpenCode Go from the browser | Your AI client |
 | **Where you approve** | Browser | Chat or browser |
 | **Downloads** | Word, and PDF through the print dialog | The same, plus temporary PDF and Word links in chat |

@@ -126,9 +126,9 @@ class Panel(QDialog):
 class CredentialsPanel(Panel):
     def __init__(self, target, mode):
         new_password = mode in ("Create account", "Reset password", "Finish password reset")
-        hint = "Use your invited email address."
+        hint = "Use your email address."
         if new_password:
-            hint = f"Use your invited email and a password of {MIN_LENGTH}–{MAX_LENGTH:,} characters."
+            hint = f"Use your email and a password of {MIN_LENGTH}–{MAX_LENGTH:,} characters."
         super().__init__(target, mode, hint)
         self.errors = {}
         self.address = self.input_field("Email")

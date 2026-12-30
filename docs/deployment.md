@@ -9,17 +9,18 @@ If you only want to use Pursuit Kit yourself, the [local app](../README.md#clone
 ```mermaid
 flowchart TD
     Q{Who will use it?}
-    Q -->|Anyone| A[Public with Google]
+    Q -->|Any verified email| D[Public with email]
+    Q -->|Google accounts| A[Public with Google]
     Q -->|Only me| B[Private]
     Q -->|Testing payments| C[Paid pilot]
 ```
 
-| | Public | Private | Paid pilot |
-| --- | --- | --- | --- |
-| **Users** | Anyone with a verified Google account | One invited person | Users you create |
-| **Sign-in** | Google | Password and authenticator, Google optional | The same as private |
-| **Payment** | None | None | Stripe test mode only |
-| **Key setting** | `PURSUIT_PUBLIC_GOOGLE=true` | `PURSUIT_OWNER_ID` and `PURSUIT_OWNER_EMAIL` | Three `STRIPE_TEST_…` settings |
+| | Public with email | Public with Google | Private | Paid pilot |
+| --- | --- | --- | --- | --- |
+| **Users** | Anyone with a verified email | Anyone with a verified Google account | One invited person | Users you create |
+| **Sign-in** | Password and authenticator | Google | Password and authenticator, Google optional | The same as private |
+| **Payment** | None | None | None | Stripe test mode only |
+| **Key setting** | `PURSUIT_PUBLIC_SIGNUP=true` | `PURSUIT_PUBLIC_GOOGLE=true` | `PURSUIT_OWNER_ID` and `PURSUIT_OWNER_EMAIL` | Three `STRIPE_TEST_…` settings |
 
 Give each setup its own Supabase project, cookie key and address. Don't turn a private deployment into a public one.
 
@@ -47,6 +48,16 @@ The public Blueprint generates one for you. Otherwise, run this after installing
 Keep all settings in Render's environment, never in Git. The [reference](reference.md#hosted-settings) explains each one. Every setup needs `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `HOSTED_COOKIE_KEY`. Render supplies the site address unless you set `PUBLIC_URL` for your own domain.
 
 Then follow the section for your setup.
+
+## Public with email
+
+Use a dedicated Supabase project. Each confirmed user receives a separate workspace identified by their Supabase UUID after authenticator verification.
+
+1. Keep signups off during setup. Enable email and password, mandatory email confirmation and TOTP. Configure custom SMTP for recipients outside your Supabase team and set signup rate limits.
+2. Allow the exact HTTPS redirect ending in `/sign-up/confirmed`. For optional password recovery, allow `/reset-password/callback` and enable `RECOVERY_EMAIL_ENABLED`. Finish recovery in the initiating session.
+3. Deploy [the email Blueprint](../render-email.yaml) with `PURSUIT_PUBLIC_SIGNUP=true`. Omit owner, Stripe and `PURSUIT_PUBLIC_GOOGLE` settings. Leave the existing Google service unchanged.
+4. Skip the private registration trigger. If you installed it by mistake on this empty project, run [open-signup.sql](../hosted/open-signup.sql) as administrator to remove the trigger before opening signup.
+5. Enable new users in Supabase. Test [desktop onboarding](desktop-onboarding.md) or [browser authorization](ai-clients.md#private-workspace) with two inboxes and check profile isolation. To pause registration, disable new signups in Supabase.
 
 ## Public with Google
 

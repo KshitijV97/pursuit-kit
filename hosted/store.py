@@ -29,7 +29,7 @@ class Account(Base):
     @property
     def paid(self):
         session = object_session(self)
-        if session and session.info.get("public_google"):
+        if session and session.info.get("public_access"):
             return True
         owner = session.info.get("owner_id") if session else None
         return self.id == private_owner(session, owner) if owner else self.paid_until > time()

@@ -123,8 +123,8 @@ class AccountFlow:
     def signup(self, email, password):
         reply = self.post_password("/sign-up", password, email=email)
         if reply.status_code == 400:
-            raise CredentialsRejected("Could not register. Check your invited email or try a different password.")
-        require(reply.status_code == 200, "Could not register. Check the invitation or try signing in.")
+            raise CredentialsRejected("Could not register. Check your email or try a different password.")
+        require(reply.status_code == 200, "Could not register. Check signup availability or try signing in.")
 
     def recover(self, email):
         reply = self.post("/reset-password", self.form("/reset-password"), email=email)
@@ -144,7 +144,7 @@ class AccountFlow:
         require(len(destinations) == 1, error)
         destination = destinations[0]
         if recovery:
-            require(re.fullmatch(re.escape(self.target.origin) + r"/reset-password/callback/[A-Za-z0-9_-]{1,1024}",
+            require(re.fullmatch(re.escape(self.target.origin) + r"/reset-password/callback(?:/[A-Za-z0-9_-]{1,1024})?",
                                  destination), error)
         else:
             require(destination == self.target.origin + "/sign-up/confirmed", error)

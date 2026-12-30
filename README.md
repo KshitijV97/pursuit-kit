@@ -4,9 +4,21 @@
 
 Find relevant experience, spot gaps and trace each drafted bullet back to your notes.
 
-[Try it locally](#clone-and-start) · [Connect Codex, Claude Code or OpenCode](docs/ai-clients.md) · [User guide](docs/user-guide.md)
+## Start in your AI assistant
 
 [Connect to the public workspace](https://pursuit-kit-public.onrender.com/connect) with Google to use Pursuit Kit from Codex, Claude Code, OpenCode, Antigravity or a supported web chat. No local installation is needed. See [Connect an AI client](docs/ai-clients.md) for the steps.
+
+**Using an email and password?** If your workspace supports [open email signup](docs/deployment.md#public-with-email), you can register with any email you can verify. On a Mac, [install the desktop harness](docs/desktop-onboarding.md#install), start a fresh Codex or Claude Code session and ask
+
+> Use pursuit-kit-harness to start onboarding.
+
+Confirm your email, set up your authenticator and save your career profile in the private window. Keep passwords and confirmation links out of chat. You can also [connect with browser authorization](docs/ai-clients.md#private-workspace).
+
+Once connected, attach a job posting and ask
+
+> Compare this job with my career notes. Show me any gaps and save a cited resume draft for review.
+
+[User guide](docs/user-guide.md) · [Try it locally](#clone-and-start)
 
 ## From job posting to resume
 

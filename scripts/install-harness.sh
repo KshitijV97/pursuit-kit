@@ -58,3 +58,4 @@ for client in "${clients[@]}"; do
   "$client" "${args[@]}" -- "$py" "$PWD/harness_mcp.py" --client "$label" --origin "$PURSUIT_ORIGIN" --auth "$PURSUIT_AUTH"
   "$client" mcp get "$name" >/dev/null
 done
+echo 'Start a fresh client session and ask "Use pursuit-kit-harness to start onboarding."'

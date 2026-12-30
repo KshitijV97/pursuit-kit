@@ -29,11 +29,23 @@ class Settings:
     codex_callback_port: int = 19877
     claude_code_callback_port: int = 19878
     public_google: bool = False
+    public_signup: bool = False
 
     def __post_init__(self):
+        if self.public_signup and (self.public_google or self.owner_id or self.owner_email
+                                   or self.stripe_key or self.stripe_price or self.stripe_webhook):
+            raise RuntimeError("Use email signup without private owner, public Google or Stripe settings.")
         if self.public_google and (self.owner_id or self.owner_email or self.recovery_email
                                    or self.stripe_key or self.stripe_price or self.stripe_webhook):
             raise RuntimeError("Use a separate public Google deployment without owner, recovery or Stripe settings.")
+
+    @property
+    def signup_enabled(self):
+        return self.public_signup or self.owner_id == "signup"
+
+    @property
+    def billing_enabled(self):
+        return not (self.owner_id or self.public_signup or self.public_google)
 
     @staticmethod
     def codex_callback(origin, port):
@@ -99,11 +111,14 @@ class Settings:
         owner = environ.get("PURSUIT_OWNER_ID", "").strip()
         public = environ.get("PURSUIT_PUBLIC_GOOGLE") == "true"
         email = environ.get("PURSUIT_OWNER_EMAIL", "").strip().lower()
+        signup = environ.get("PURSUIT_PUBLIC_SIGNUP") == "true"
+        if signup and (owner or email):
+            raise RuntimeError("Remove private owner settings before enabling public signup.")
         if bool(owner) != bool(email) or (email and not re.fullmatch(r"[^@\s]+@[^@\s]+", email)):
             raise RuntimeError("Configure both PURSUIT_OWNER_ID and PURSUIT_OWNER_EMAIL for private access.")
         if owner and owner != "signup":
             owner = str(UUID(owner))
-        missing = [key for key, value in values.items() if not value and not ((owner or public) and key.startswith("STRIPE_"))]
+        missing = [key for key, value in values.items() if not value and not ((owner or public or signup) and key.startswith("STRIPE_"))]
         if missing:
             raise RuntimeError("Set hosted configuration: " + ", ".join(missing))
         def callback_port(key, default):
@@ -113,7 +128,7 @@ class Settings:
             return int(value)
 
         settings = cls(*(values[key] for key in keys),
-                       owner_id=owner, owner_email=email,
+                       owner_id=owner, owner_email=email, public_signup=signup,
                        codex_callback_port=callback_port("CODEX_CALLBACK_PORT", cls.codex_callback_port),
                        claude_code_callback_port=callback_port("CLAUDE_CODE_CALLBACK_PORT", cls.claude_code_callback_port),
                        public_google=public, google_login=public or environ.get("GOOGLE_LOGIN_ENABLED") == "true",
@@ -129,9 +144,9 @@ class Settings:
             raise RuntimeError("PUBLIC_URL requires HTTPS outside localhost.")
         if origin.scheme == "https" and not settings.db_url.startswith(("postgresql://", "postgresql+psycopg://")):
             raise RuntimeError("Public deployments require persistent Postgres storage.")
-        if not (owner or public) and not settings.stripe_key.startswith(("sk_test_", "rk_test_")):
+        if settings.billing_enabled and not settings.stripe_key.startswith(("sk_test_", "rk_test_")):
             raise RuntimeError("Use a Stripe test-mode key.")
-        if not (owner or public) and not (settings.stripe_price.startswith("price_") and settings.stripe_webhook.startswith("whsec_")):
+        if settings.billing_enabled and not (settings.stripe_price.startswith("price_") and settings.stripe_webhook.startswith("whsec_")):
             raise RuntimeError("Set a Stripe price ID and test webhook signing secret.")
         if not settings.supabase_url.startswith("https://") or settings.supabase_url.endswith("/"):
             raise RuntimeError("SUPABASE_URL must be the Supabase HTTPS origin without a trailing slash.")

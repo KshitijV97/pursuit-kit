@@ -70,9 +70,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     config = settings or Settings.from_env()
     hostname = urlsplit(config.origin).hostname
     sessions = sessions or database(config.db_url)
-    sessions.configure(info={"owner_id": config.owner_id, "public_google": config.public_google})
+    sessions.configure(info={"owner_id": config.owner_id, "public_access": config.public_google or config.public_signup})
     identity = identity or SupabaseIdentity(config)
-    billing = None if config.owner_id or config.public_google else billing or StripeBilling(config)
+    billing = (billing or StripeBilling(config)) if config.billing_enabled else None
     connector = WorkspaceOAuth(sessions, config)
     # Render generates standard Base64. Fernet expects the URL-safe alphabet.
     seal = Fernet(config.cookie_key.replace("+", "-").replace("/", "_").encode())
@@ -235,19 +235,31 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         owner = await subject(request, fail=False)
         if not owner:
             signup = ('<a class="button secondary" href="/sign-up">Create account</a>'
-                      if config.owner_id == "signup" else "")
+                      if config.signup_enabled else "")
             actions = '<a class="button" href="/sign-in">Sign in</a>' + signup
             if config.public_google:
-                actions = ('<a class="button" href="/sign-in">Continue with Google</a>'
-                           '<a class="button secondary" href="/connect">Connect your AI client</a>'
+                actions = ('<a class="button" href="/connect">Connect your AI client</a>'
+                           '<a class="button secondary" href="/sign-in">Continue with Google</a>'
                            '<p>Free signup. Your first sign-in creates your own private workspace.</p>')
+            start = ""
+            if config.signup_enabled:
+                auth_host = urlsplit(config.supabase_url).hostname
+                start = f"""<h3>Start in Codex or Claude Code</h3>
+                    <p>On macOS with the desktop harness installed, ask your AI assistant</p>
+                    <blockquote>Use pursuit-kit-harness to start onboarding.</blockquote>
+                    <p><a class="button" href="https://github.com/KshitijV97/pursuit-kit/blob/main/docs/desktop-onboarding.md#install">Install the Mac harness</a></p>
+                    <details><summary>Mac setup details</summary>
+                      <p>Save these lines in <code>.pursuit-kit/harness.env</code> during installation.</p>
+                      <code>PURSUIT_ORIGIN={escape(config.origin)}<br>PURSUIT_AUTH=https://{escape(auth_host)}</code>
+                    </details>
+                    <p>Or <a href="https://github.com/KshitijV97/pursuit-kit/blob/main/docs/ai-clients.md#private-workspace">connect your AI client</a> to <code>{escape(connector.resource)}</code> and create your account during authorization.</p>"""
             return page("Pursuit Kit", """
                 <section class="welcome">
                   <div><span class="kicker">Career workspace</span>
                     <h2>One career.<br>Many resumes.</h2>
                     <p>Bring your notes, LinkedIn excerpts and past resumes together.
                     Draft in your AI chat, then review the source behind each bullet.</p>
-                    <div class="actions">""" + actions + """</div>
+                    """ + start + """<div class="actions">""" + actions + """</div>
                   </div>
                   <div class="folio" aria-hidden="true">
                     <div class="sheet"><b>Experience</b><i></i><i></i><i></i>
@@ -319,7 +331,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             links = '<p><a href="/reset-password">Forgot password?</a></p>'
             if config.owner_id and config.owner_id != "signup":
                 links += '<p>First visit? <a href="/activate">Set up your password</a></p>'
-        if config.owner_id == "signup":
+        if config.signup_enabled:
             links += f'<p>First visit? <a href="/sign-up{connect_query(handle)}">Create your account</a></p>'
         intro = '<p>Use the email reserved for your private workspace.</p>' if config.owner_id else ""
         title = f"Connect {client}" if client else "Sign in"
@@ -458,7 +470,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
     def password_form(csrf, *, email=None, error=None, handle=""):
         signup = email is not None
         title = "Create your account" if signup else "Choose a new password"
-        hint = ("Use your invited email address." if signup else
+        hint = ("Use an email address you can verify." if signup else
                 "Sign in again after saving. Connected apps will be disconnected.")
         inputs = (f'<label>Email<input type="email" name="email" autocomplete="username" '
                   f'value="{escape(email)}" required></label>' if signup else "")
@@ -479,7 +491,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         return response
 
     async def sign_up(request):
-        if config.owner_id != "signup":
+        if not config.signup_enabled:
             raise HTTPException(404)
         if request.method == "GET":
             handle = request.query_params.get("connect", "")
@@ -494,7 +506,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         if error := password_error(password):
             return password_form(data["csrf"], email=email, error=error, handle=handle)
         verifier, params = pkce()
-        if email == config.owner_email:
+        if config.public_signup or email == config.owner_email:
             target = quote(config.origin + "/sign-up/confirmed", safe="")
             try:
                 await run_in_threadpool(identity.call, "POST", "/signup?redirect_to=" + target,
@@ -514,11 +526,11 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                 f'<p>Confirmed on another device? <a href="/sign-in{connect_query(handle)}">Sign in here</a>.</p>'),
                 {"flow": "signup", "verifier": verifier, "handle": handle})
         return write_cookie(access("Confirm your email",
-            '<p>Check your invited inbox for a confirmation link. Open it in any browser, then sign in '
+            '<p>Check your inbox for a confirmation link. Open it in any browser, then sign in '
             'with your password to set up your authenticator.</p><a href="/sign-in">Sign in</a>'), {})
 
     async def confirmed(request):
-        if config.owner_id != "signup":
+        if not config.signup_enabled:
             raise HTTPException(404)
         state = read_cookie(request)
         code = request.query_params.get("code", "")
@@ -539,7 +551,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         return RedirectResponse("/sign-in", 303)
 
     async def reset_password(request):
-        if config.owner_id == "signup" and request.url.path == "/activate":
+        if config.signup_enabled and request.url.path == "/activate":
             return RedirectResponse("/sign-up", 303)
         if not config.recovery_email:
             raise HTTPException(404, "Password reset email is disabled for this pilot.")
