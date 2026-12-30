@@ -141,6 +141,22 @@ For private and paid setups:
 
 Supabase's built-in email only reaches members of your Supabase organization and sends very few messages per hour. Set up [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) before inviting anyone else.
 
+## Container image
+
+The runtime image installs `requirements-hosted.txt` only and runs as UID
+`10001` with an explicit file allowlist. Build and smoke-test it locally:
+
+```sh
+docker build --platform linux/amd64 -t pursuit-kit:local .
+.venv/bin/python scripts/smoke_container.py --image pursuit-kit:local
+```
+
+The smoke check starts the container read-only with temporary storage, a changed
+`PORT`, synthetic settings and a local SQLite smoke database. It checks readiness,
+discovery, the MCP challenge, Google plugin archives, PDF/DOCX generation and
+graceful SIGTERM. For Cloud Run readiness, set `SCHEMA_MODE=verify` and run the
+bootstrap command once before the first release.
+
 ## Run it on your computer
 
 Use this to work on the hosted code. Copy `hosted.env.example` to `.env.hosted` and fill in the Supabase values, a cookie key and one setup from the table above.

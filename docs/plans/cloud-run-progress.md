@@ -12,8 +12,8 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 | --- | --- | --- | --- | --- |
 | M0 | Complete | Not started | Pending operator access | Live baseline when an operator approves a test origin |
 | M1 | Complete | Not started | Not started | Container build (M2) |
-| M2 | Not started | Not started | Not started | Container build |
-| M3 | Not started | Not started | Not started | Static guide |
+| M2 | Complete | Not started | Not started | Static guide (M3) |
+| M3 | In progress | Not started | Not started | Static guide |
 | M4a | Not started | Not started | Not started | Inline sign-in behind flag |
 | M4b | Not started | Not started | Not started | Email profile at consent, desktop status |
 | M4c | Deferred | — | — | Follow-up only |
@@ -131,7 +131,56 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 
 ## M2 — Deployable container
 
-Pending.
+### Changes
+
+- `Dockerfile`: pinned `python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2`,
+  installs only `requirements-hosted.txt` (which includes MCP and core
+  requirements), explicit COPY inputs, non-root UID/GID `10001`, no bytecode
+  writes, unbuffered output and the provided exec-form CMD with `$PORT`.
+- `.dockerignore`: denies the checkout by default, allowlists only runtime
+  files, and explicitly excludes `.git`, `.env*`, `.pursuit-kit`, `.venv`,
+  personal notes, tests, docs, desktop and local SQL.
+- `scripts/smoke_container.py`: runs the image read-only with a tmpfs `/tmp`
+  and a changed port; checks health, readiness, sign-in HTML, CSS, both
+  protected-resource discovery paths, authorization-server discovery, an
+  unauthenticated MCP 401 challenge, ZIP plugins in Google mode, in-image
+  ReportLab Vera PDF and DOCX generation, clean SIGTERM exit, missing
+  configuration and missing TLS material failing closed without printing
+  secret values.
+- `tests/unit/test_container_assets.py`: 3 static checks for Dockerfile,
+  dockerignore and smoke-script safeguards.
+- `tests/hosted/test_runtime.py`: added proxy-header spoof checks — forwarded
+  host/proto cannot change issuer, metadata endpoints or Google redirect;
+  untrusted Host remains 400.
+
+### Measurements (local arm64 Mac, emulated linux/amd64 image)
+
+- Cold imports in the local venv: `hosted.web` 697.8 ms, `hosted.layout`
+  97.1 ms, `hosted.exports` 385.7 ms, `resume_docx` 63.3 ms. First synthetic
+  layout + PDF + DOCX was 99.1 ms with peak RSS 50.5 MB. Imports were not moved
+  lazily because startup cost is modest and moving ReportLab/DOCX registration
+  would add concurrent-first-export risk.
+- Image size: 261.6 MiB. Image files under `/app` are only the allowlisted
+  runtime files (verified with `find` inside the image).
+- Idle container RSS (Google mode, SQLite smoke): 92.74 MiB.
+- In-container export child peak RSS: 61,844 KB (about 60.4 MiB), 172.9 ms
+  total for first synthetic PDF and DOCX.
+
+### Verification
+
+- `docker build --platform linux/amd64 -t pursuit-kit:local .`: passed.
+- `.venv/bin/python scripts/smoke_container.py --image pursuit-kit:local`:
+  all checks passed, including clean exit code 0 on SIGTERM after TERM.
+- `.venv/bin/python -m unittest tests.unit.test_container_assets`: 3 passed.
+- `.venv/bin/python -m unittest tests.hosted.test_runtime`: passed (Postgres
+  opt-in skipped without env).
+
+### Skipped or pending
+
+- No container was pushed or run on Cloud Run. Registry login, digest pinning
+  on push and staging cold-start totals remain M6.
+- Apple Silicon used emulation for the amd64 image; timing shows smoke
+  correctness only, not production cold-start numbers.
 
 ## M3 — Static connection guide
 

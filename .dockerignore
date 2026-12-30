@@ -1,0 +1,35 @@
+# Deny the checkout by default; the runtime image uses an explicit allowlist.
+*
+!app.py
+!career.py
+!chat_tools.py
+!job_match.py
+!resume_docx.py
+!requirements.txt
+!requirements-mcp.txt
+!requirements-hosted.txt
+!hosted/
+!hosted/*.py
+!hosted/prod-ca-2021.crt
+!static/
+!static/*
+
+# Never send local, personal, credential or test material to a build service.
+.git
+.env
+.env.*
+.pursuit-kit
+.venv
+career-notes.md
+opencode.json
+harness.env
+test-results
+tests
+docs
+desktop
+scripts
+.github
+__pycache__
+*.pyc
+hosted/__pycache__
+hosted/*.sql

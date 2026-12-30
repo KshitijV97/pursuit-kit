@@ -313,6 +313,31 @@ class RuntimeReadiness(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_forwarded_headers_cannot_rewrite_issuer_or_redirect_host(self):
+        settings = make_settings(origin="https://pursuit.example.test", public_signup=False,
+                                 public_google=True, db_url="sqlite://")
+        app = create_app(settings, database("sqlite://"), FakeIdentity())
+        spoofed = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "evil.example.test",
+                   "X-Forwarded-For": "203.0.113.9"}
+        with TestClient(app, base_url=settings.origin, follow_redirects=False) as client:
+            metadata = client.get("/.well-known/oauth-authorization-server", headers=spoofed)
+            self.assertEqual(metadata.status_code, 200)
+            self.assertEqual(metadata.json()["issuer"].rstrip("/"), settings.origin)
+            self.assertTrue(metadata.json()["token_endpoint"].startswith(settings.origin + "/"))
+            self.assertNotIn("evil.example.test", metadata.text)
+            google = client.get("/auth/google", headers=spoofed)
+            self.assertEqual(google.status_code, 303)
+            self.assertTrue(google.headers["location"].startswith(settings.supabase_url + "/auth/v1/authorize?"))
+            self.assertIn("redirect_to=" + settings.origin.replace(":", "%3A").replace("/", "%2F") + "%2Fauth%2Fgoogle%2Fcallback",
+                          google.headers["location"])
+            self.assertNotIn("evil.example.test", google.headers["location"])
+            sign_in = client.get("/sign-in?connect=missing", headers=spoofed)
+            self.assertEqual(sign_in.status_code, 400)
+            self.assertNotIn("evil.example.test", sign_in.text)
+            untrusted = TestClient(app, base_url="https://evil.example.test")
+            self.assertEqual(untrusted.get("/healthz", headers={
+                "X-Forwarded-Host": "pursuit.example.test", "X-Forwarded-Proto": "https"}).status_code, 400)
+
     def test_engine_disposed_only_when_application_owns_it(self):
         with tempfile.TemporaryDirectory() as temp:
             url = f"sqlite:///{temp}/owned.db"
