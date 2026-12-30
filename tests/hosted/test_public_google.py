@@ -149,6 +149,34 @@ class PublicGoogle(HostedClientMixin, unittest.TestCase):
         self.assertEqual(self.rpc(token, "tools/list", {}).status_code, 401)
         self.assertEqual(self.rpc(other, "tools/list", {}).status_code, 200)
 
+    def test_codex_needs_posting_text_and_reviewed_imports(self):
+        token, _ = self.connect(self.settings.codex_redirect, "Codex", first=True)
+        view = self.call(token, "review_career")
+        fact = "Built Python services for distributed workflow orchestration."
+        staged = self.call(token, "import_career", revision=view["revision"], kind="Resume",
+                           label="Test", heading="Engineer at Example", content=fact)
+        link = "https://example.test/careers/software-engineer?ref=kubernetes"
+        posting = f"{link}\n{JOB}"
+
+        def check_error(tool, job, expected, **extra):
+            data = {"name": tool, "arguments": {"job_description": job, **extra}}
+            result = self.rpc(token, "tools/call", data).json()["result"]
+            self.assertTrue(result["isError"])
+            self.assertIn(expected, result["content"][0]["text"])
+
+        check_error("prepare_resume", posting, "review_career")
+        self.call(token, "resolve_career", revision=staged["revision"], id=staged["pending"][0]["id"], value=fact)
+        check_error("prepare_resume", link, "posting text")
+        check_error("prepare_resume", f"[Apply]({link})", "posting text")
+        prepared = self.call(token, "prepare_resume", job_description=posting)
+        self.assertEqual(prepared, self.call(token, "prepare_resume", job_description=JOB))
+        bullet = sourced(prepared["evidence"][0], fact)
+        check_error("submit_resume", link, "posting text", role_label="Test", bullets=[bullet])
+        self.assertEqual(self.call(token, "get_resume")["resumes"], [])
+        draft = self.call(token, "submit_resume", job_description=posting, role_label="Test", bullets=[bullet])
+        self.assertEqual(draft["preview"][0]["evidence_id"], bullet["id"])
+        self.assertFalse(draft["approved"])
+
     def test_consent_and_redirect_restrictions(self):
         for url in ("http://localhost:52345/callback?next=x", "http://127.0.0.1:51234/callback/wrong",
                     "http://localhost.example.org:52345/callback", "http://127.0.0.1:80/callback",
