@@ -165,6 +165,16 @@ class PublicGoogle(HostedClientMixin, unittest.TestCase):
         token, _ = self.connect(self.settings.codex_redirect, "Codex", first=True, tools=False)
         self.assertTrue(self.rpc(token, "tools/call", {"name": "review_career", "arguments": {}}).json()["result"]["isError"])
 
+    def test_privacy_before_login(self):
+        for path in ("/", "/sign-in", "/connect"):
+            self.assertIn('href="/privacy"', self.client.get(path).text)
+        with patch.dict(os.environ, {"PUBLIC_SUPPORT_EMAIL": "support@example.test"}):
+            page = self.client.get("/privacy")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("mailto:support@example.test", page.text)
+            self.assertIn("Supabase Auth", page.text)
+            self.assertNotIn("{support}", page.text)
+
     def test_public_configuration_and_packages(self):
         env = {"PUBLIC_URL": ORIGIN, "DATABASE_URL": "sqlite://", "SUPABASE_URL": self.settings.supabase_url,
                "HOSTED_COOKIE_KEY": self.settings.cookie_key, "SUPABASE_PUBLISHABLE_KEY": "test", "PURSUIT_PUBLIC_GOOGLE": "true"}

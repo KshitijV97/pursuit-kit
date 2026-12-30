@@ -6,6 +6,7 @@ import base64
 import career
 from chat_tools import CAREER_ACCESS_HELP, INSTRUCTIONS, preview, register_resume_tools, register_tools
 import json
+import os
 from secrets import compare_digest, token_urlsafe
 from time import time
 from urllib.parse import quote, urlencode
@@ -155,11 +156,13 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     def page(title, body, status=200, *, compact=False):
         layout = "shell access" if compact else "shell"
+        footer = ('<footer class="shell"><p><a href="/privacy">Privacy policy</a></p></footer>'
+                  if config.public_google else "")
         return HTMLResponse(
             '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{escape(title)} | Pursuit Kit</title><link rel="stylesheet" href="/style.css">'
             '<header class="topbar"><div class="shell"><a class="brand" href="/">Pursuit Kit</a></div></header>'
-            f'<main class="{layout}"><h1>{escape(title)}</h1>{body}</main></html>', status_code=status,
+            f'<main class="{layout}"><h1>{escape(title)}</h1>{body}</main>{footer}</html>', status_code=status,
         )
 
     def access(title, body):
@@ -307,6 +310,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         if config.public_google:
             return access(f"Connect {client}" if client else "Sign in to Pursuit Kit",
                           '<p>Sign in or create a free, private workspace with your Google account.</p>'
+                          '<p>We use your verified email and Google identity to find your workspace. '
+                          '<a href="/privacy">How we use your information</a></p>'
                           '<a class="button" href="/auth/google">Continue with Google</a>')
         google = ('<a class="button secondary" href="/auth/google">Continue with Google</a>'
                   '<p class="divider">or use email</p>' if config.google_login else "")
@@ -711,6 +716,13 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         return Response(content, media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="pursuit-kit-{client}.zip"'})
 
+    async def privacy(request):
+        address = os.environ.get("PUBLIC_SUPPORT_EMAIL", "").strip()
+        contact = (f'<a href="mailto:{escape(address)}">{escape(address)}</a>' if address else
+                   "the support email shown in the Google sign-in consent screen")
+        policy = (ROOT / "static" / "privacy.html").read_text()
+        return page("Pursuit Kit privacy policy", policy.replace("{support}", contact))
+
     async def connect_guide(request):
         guide = (ROOT / "static" / "connect.html").read_text()
         gemini = ("Open Connected Apps, choose Add a custom app and enter the server URL."
@@ -887,7 +899,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
 
     account_routes = [
         Route("/sign-in", sign_in), Route("/sign-up", sign_in), Route("/connect", connect_guide),
-        Route("/plugins/{client}.zip", plugin),
+        Route("/privacy", privacy), Route("/plugins/{client}.zip", plugin),
     ] if config.public_google else [
         Route("/sign-in", sign_in, methods=["GET", "POST"]),
         Route("/authenticator", authenticator, methods=["GET", "POST"]),
