@@ -6,6 +6,16 @@ Short, secret-free implementation log. Separate **implemented locally**,
 Branch: `feat/cloud-run-onboarding` from `main` at `dc3a966`.
 Environment: local macOS, Python 3.12.4, synthetic data only.
 
+## Track decision
+
+**2026-12-30: Track B selected by the owner.** The target is Cloudflare Pages
+for the static setup guide plus Cloud Run for API/auth/MCP on a verified billing
+project, removing Render from the user path. No cloud project, billing account,
+Supabase project, SMTP sender, secret, image push, deployment or live traffic
+has been created or changed. M6/M7 remain operator-gated. See the
+[Claude Code handoff](cloud-run-handoff.md) for the exact continuation state and
+required approvals.
+
 ## Status
 
 | Stage | Local implementation | Staging | Live | Next action |
@@ -17,7 +27,7 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 | M4a | Complete | Not started | Not started | Flag default false; verify staging before turning on |
 | M4b | Complete | Not started | Not started | Staging verification |
 | M4c | Deferred | — | — | Follow-up only |
-| M5 | Complete | Not started | Not started | Operator gates for M6/M7 |
+| M5 | Complete | Not started | Not started | Track B chosen; Claude Code to start M6 operator gate |
 | M6 | Runbook ready | Not started | Not started | Operator provisioning and approval |
 | M7 | Runbook ready | Not started | Not started | Operator cutover and rollback drill |
 
@@ -437,4 +447,6 @@ run printed full nonsecret commands and no secret values.)
 
 Prepared in [`deploy/cloud-run/m6-email-pilot.md`](../../deploy/cloud-run/m6-email-pilot.md)
 and [`deploy/cloud-run/m7-google-cutover.md`](../../deploy/cloud-run/m7-google-cutover.md).
-No staging or live work has started. M4c remains deferred.
+No staging or live work has started. M4c remains deferred. Track B is recorded
+above; next work is delegated through the
+[Claude Code handoff](cloud-run-handoff.md).
