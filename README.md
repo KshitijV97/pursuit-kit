@@ -6,7 +6,7 @@ Find relevant experience, spot gaps and trace each drafted bullet back to your n
 
 [Try it locally](#clone-and-start) · [Connect Codex, Claude Code or OpenCode](docs/ai-clients.md) · [User guide](docs/user-guide.md)
 
-[Connect to the public workspace](https://pursuit-kit-public.onrender.com/connect) with Google to use Pursuit Kit from Codex, Claude Code, OpenCode, Antigravity or a supported web chat. No local installation is needed. See the [setup and plugin guide](docs/public-google.md) for details.
+[Connect to the public workspace](https://pursuit-kit-public.onrender.com/connect) with Google to use Pursuit Kit from Codex, Claude Code, OpenCode, Antigravity or a supported web chat. No local installation is needed. See [Connect an AI client](docs/ai-clients.md) for the steps.
 
 ## From job posting to resume
 
@@ -90,12 +90,12 @@ flowchart TD
 ```
 
 - **Local app** — [Python server](app.py), [browser interface](static/) and [rule-based matching](job_match.py).
-- **Storage** — Keep `.pursuit-kit/` private. It contains your profile, drafts, references and saved key. The [hosted workspace](docs/system.md) uses a separate PostgreSQL database with no automatic sync.
+- **Storage** — Keep `.pursuit-kit/` private. It contains your profile, drafts, references and saved key. The [hosted workspace](docs/architecture.md) uses a separate PostgreSQL database with no automatic sync.
 - **AI clients** — The [MCP adapter](local_mcp.py) lets connected clients retrieve evidence and submit drafts for validation.
 
 Run unit tests with `.venv/bin/python -m unittest discover -s tests/unit`.
 
-[Testing](docs/testing.md) · [Architecture](docs/architecture.md) · [API reference](docs/reference.md) · [Deployment](docs/run-hosted-pilot.md) · [All documentation](docs/README.md)
+[Testing](docs/testing.md) · [Architecture](docs/architecture.md) · [API reference](docs/reference.md) · [Deployment](docs/deployment.md) · [All documentation](docs/README.md)
 
 </details>
 

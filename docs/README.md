@@ -1,32 +1,60 @@
 # Pursuit Kit documentation
 
-[Claude Code and OpenCode handoff, release checks and roadmap](handoff.md)
+Pursuit Kit turns your career notes and a job posting into a tailored resume. Every bullet points back to a note you wrote, and nothing is final until you approve it.
 
-Start with the outcome you want. The first four guides describe the current implementation. The roadmap describes proposed work.
+## Find the right page
+
+**I want to make a resume**
 
 | Goal | Read |
 | --- | --- |
-| Sign up with Google or deploy a free multi-user server | [Public access, web chats and plugins](public-google.md) |
-| Start from Codex or Claude Code on macOS | [Private harness onboarding](desktop-onboarding.md) |
-| Create a private account, reconcile sources and produce a resume | [User guide](user-guide.md) |
-| Connect Codex, Claude Code, OpenCode or a browser chat | [Client commands, OAuth and tool permissions](ai-clients.md) |
-| Understand redirects, data boundaries and request sequences | [System design and flows](system.md) |
-| Change the server, debug a tool call or locate persisted data | [Interface and data reference](reference.md) |
-| Understand ranking, reuse and document rendering | [Local generation architecture](architecture.md) |
-| Configure Render, Postgres, Supabase and optional Stripe | [Deployment runbook](run-hosted-pilot.md) |
-| Run automated tests or validate a deployment | [Verification guide](testing.md) |
-| Plan additional onboarding platforms | [Authentication backlog](roadmap.md) |
-| Review longer-term product goals | [Chat-first design](chat-first-workflow.md) · [Resume quality](resume-quality-roadmap.md) · [Billing proposal](hosted-billing.md) |
+| Go from career notes to a finished resume | [User guide](user-guide.md) |
+| Use Pursuit Kit from Codex, Claude, ChatGPT or another AI client | [Connect an AI client](ai-clients.md) |
+| Sign up for a private workspace from a Mac without using the website | [Desktop onboarding](desktop-onboarding.md) |
 
-## Choose a workspace
+**I want to run or change it**
 
-| Capability | Local app and stdio MCP | Hosted workspace |
+| Goal | Read |
+| --- | --- |
+| Understand how the pieces fit together | [Architecture](architecture.md) |
+| Follow signup, login, recovery and client authorization | [Sign-in flows](sign-in-flows.md) |
+| Look up a tool, route, table, limit or setting | [Reference](reference.md) |
+| Host it for yourself or other people | [Deployment](deployment.md) |
+| Run the tests or understand CI | [Testing](testing.md) |
+| Pick up development, by hand or with a coding agent | [Developer handoff](handoff.md) |
+| See what is planned | [Roadmap](roadmap.md) |
+
+## Which version should I use?
+
+There are two workspaces. They share the same matching and evidence rules but **never sync with each other**.
+
+```mermaid
+flowchart TD
+    Q{"Where should your<br/>notes be stored?"}
+    Q -->|On my computer| L["Local app"]
+    Q -->|Online, shared by<br/>several AI clients| H["Hosted workspace"]
+    L --> L1["Follow Clone and start<br/>in the main README"]
+    H --> H1["Connect an AI client<br/>and sign in"]
+```
+
+| | Local app | Hosted workspace |
 | --- | --- | --- |
-| Storage | Files under the checkout's `.pursuit-kit/` | Supabase Postgres |
-| Identity | Trusted processes on your computer | Public Google signup or private account with MFA. Each connection requires consent. |
-| Drafting | Client model via MCP or manual handoff. Optional OpenCode Go from the local UI | Client model via remote MCP |
-| Career sources | Markdown notes, excerpts and local reference files | Profile and source excerpts |
-| Review | Local browser, history and editable copies | Chat or authenticated review page and account history |
-| Exports | Approved Word and browser print to PDF | Browser export or temporary PDF and Word links in chat |
+| **Where data lives** | `.pursuit-kit/` in your checkout | PostgreSQL on the server |
+| **Sign-in** | None. It only listens on your computer. | Google on the public service. Email, password and authenticator app on private ones. |
+| **Who writes the draft** | Your AI client, or OpenCode Go from the browser | Your AI client |
+| **Where you approve** | Browser | Chat or browser |
+| **Downloads** | Word, and PDF through the print dialog | The same, plus temporary PDF and Word links in chat |
 
-There is no automatic sync between these columns. Reusing the same client name or email does not move data. To work against one hosted profile, use the same account and a supported remote connector in each client.
+To start locally, follow [Clone and start](../README.md#clone-and-start). To start online, [connect an AI client](ai-clients.md).
+
+## Words used in these docs
+
+| Term | Meaning |
+| --- | --- |
+| **Career notes** | Your own record of roles, projects and skills, written in Markdown |
+| **Evidence** | One line from your notes that can support a resume bullet |
+| **Draft** | A saved resume you can still edit. Each saved change gets a new revision number. |
+| **Approved resume** | A frozen revision that can be exported |
+| **Flagged proposal** | A suggested bullet that failed a check and needs your attention |
+| **Baseline** | An approved hosted resume that new drafts copy contact details and skills from |
+| **MCP** | Model Context Protocol, the standard AI clients use to call Pursuit Kit's tools |

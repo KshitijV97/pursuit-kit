@@ -1,36 +1,43 @@
-# Client-led account access
+# Roadmap
 
-**Status** · [Hosted Codex OAuth](ai-clients.md#hosted-codex) supports private signup, email confirmation, MFA and consent during the first connection. The [macOS harness](desktop-onboarding.md) provides a browser-free option for Codex and Claude Code. Other clients still need separate live verification.
+What works today and what is planned. The other docs describe current behavior only. Plans live here.
 
-## Start signup and complete 2FA from the harness
+Last reviewed: December 30, 2026.
 
-A first-time user should start from the client, confirm their invited identity, enroll or verify a second factor and return to the same task without navigating the workspace dashboard. A returning user should reconnect without reimporting their profile.
+## Status
 
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant C as Client harness
-    participant A as Pursuit Kit authorization service
-    participant V as Trusted verification UI
-    U->>C: Connect Pursuit Kit
-    C->>A: Start a short-lived authorization request
-    A-->>C: Pending request and verification instructions
-    C-->>U: Show destination and requested permissions
-    U->>V: Confirm email and enroll or verify a factor
-    V->>A: Complete verification and consent
-    alt Approved
-        A-->>C: Complete client-bound authorization
-        C-->>U: Resume the original task
-    else Denied, cancelled or expired
-        A-->>C: Stop without a grant
-        C-->>U: Explain and offer a fresh attempt
-    end
-```
+| Area | Working today | Still to do |
+| --- | --- | --- |
+| **Local resumes** | Match, draft, edit, reuse, approve and export | [Measure quality and check exported text](plans/resume-quality-roadmap.md) |
+| **Resumes in chat** | Import, compare, draft, edit, approve and download on a hosted workspace | [Undo and change previews in chat, LinkedIn sync](plans/chat-first-workflow.md) |
+| **Accounts** | Public Google signup, private signup with an authenticator, Mac onboarding | [Smoother signup in more clients](#easier-signup) |
+| **Payments** | Stripe test mode | [Real billing](plans/hosted-billing.md), if there is demand |
+| **Directories** | Plugin packages for three coding clients | [Directory listings](#next-steps) |
 
-### Acceptance checks
+## Next steps
 
-- Offer a client-native secure dialog where supported. Otherwise launch a short browser or device authorization step and report completion back to the harness. Evaluate device authorization support per client before selecting a protocol.
-- Keep passwords, enrollment secrets, one-time codes, reset links and bearer credentials out of prompts, model-visible tool results, shell history and logs. Use a trusted input surface and client credential store.
-- Support first registration, returning MFA, recovery, denial, expiry, retry and revocation. Require the invited identity and preserve the existing account binding. A local adapter must never silently grant hosted access.
-- Verify client identity, requested scopes and exact return destination. Reject replay or completion by a different client. Test successful task resumption and cancellation on every supported surface.
-- Preserve the existing [hosted coding client callbacks](ai-clients.md#codex-and-claude-code), independent revocation and local adapter when adding client-led MFA.
+1. **Send less text to the AI client.** Measure how large tool results are, then page long career reviews and return smaller updates. Reject stale evidence and keep today's tool formats until clients move over. Add a test that fails if the hosted service ever calls a model.
+2. **Finish the chat workflow.** Verify approval and expiring links on the live service. Add change previews and undo for career notes. Test revoked access, wrong owners and changed evidence.
+3. **Harden the public service.** Add self-service account deletion, usage limits and independent checks that accounts are isolated. Keep the private server's owner check and authenticator.
+4. **List it in directories.** Prepare separate submissions for [ChatGPT](https://developers.openai.com/plugins/deploy/submission), [Claude](https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy) and [Gemini](https://developers.google.com/connected-apps/gpc/perform-the-steps). Check each one's current rules first and test with a separate account.
+5. **Review running costs.** Measure cold starts, storage and hosting before charging anyone.
+
+## Easier signup
+
+**Goal:** a new user starts in their AI client, proves who they are in a trusted window and returns to the same task. The [Mac harness](desktop-onboarding.md) already does this for Codex and Claude Code on private servers.
+
+Any new client support should:
+
+- use a secure window in the client where possible, or a short browser step
+- keep passwords, setup keys, codes and tokens out of prompts, tool results, shell history and logs
+- handle first signup, returning users, recovery, denial, expiry, retry and disconnecting
+- check the client, permissions and exact return address, and reject reuse by another client
+- never let a local connection quietly gain hosted access
+
+## Detailed plans
+
+| Plan | Status |
+| --- | --- |
+| [Chat-first workflow](plans/chat-first-workflow.md) | Mostly built |
+| [Resume quality](plans/resume-quality-roadmap.md) | Features built, measurement still to do |
+| [Hosted billing](plans/hosted-billing.md) | Test mode built, launch undecided |

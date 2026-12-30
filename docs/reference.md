@@ -1,140 +1,180 @@
-# Interface and data reference
+# Reference
+
+Exact names, limits and settings. For the ideas behind them, read the [architecture](architecture.md).
+
+**Jump to:** [Code map](#code-map) · [MCP tools](#mcp-tools) · [Drafting and approval](#hosted-drafting-and-approval) · [Limits](#limits) · [Storage](#storage) · [Routes](#http-routes) · [Settings](#hosted-settings)
 
 ## Code map
 
-| Component | Responsibility |
+| Area | Files |
 | --- | --- |
-| [app.py](../app.py) | Local HTTP server, library, input extraction, provider requests, citation checks, resume assembly and export helpers |
-| [career.py](../career.py) | Compute the review view and drafting notes, normalize claims, apply revision-checked changes |
-| [job_match.py](../job_match.py) | Parse and classify requirements, rank evidence, check specific claims |
-| [chat_tools.py](../chat_tools.py) | Tool schemas, model instructions, preview format and compute attribution shared across transports |
-| [local_mcp.py](../local_mcp.py) and [scripts/harness.py](../scripts/harness.py) | Stdio adapter and manual JSON handoff through local HTTP |
-| [hosted/web.py](../hosted/web.py) | Starlette routes, session stages, security headers, consent and Streamable HTTP MCP |
-| [hosted/config.py](../hosted/config.py) and [hosted/identity.py](../hosted/identity.py) | Environment validation, callback allowlist, Supabase API, JWT verification against JWKS and TOTP |
-| [hosted/connector.py](../hosted/connector.py) | Client registration, authorization code, grant exchange, refresh and revocation |
-| [hosted/store.py](../hosted/store.py) and [private-signup.sql](../hosted/private-signup.sql) | ORM tables, private schema, connection TLS and operator-installed signup trigger |
-| [hosted/resumes.py](../hosted/resumes.py) and [hosted/billing.py](../hosted/billing.py) | Hosted evidence, draft updates and access checks. Optional Stripe test entitlement reconciliation |
-| [static](../static) and [resume_docx.py](../resume_docx.py) | Browser UI, source editor, print layout, pagination and Word rendering |
-| [scripts/acceptance.py](../scripts/acceptance.py) and [scripts/project_status.py](../scripts/project_status.py) | Acceptance reporting and project reporting automation |
+| **Shared rules** | [`career.py`](../career.py) compares sources and saves decisions. [`job_match.py`](../job_match.py) reads postings and ranks evidence. [`resume_docx.py`](../resume_docx.py) writes Word files. |
+| **Local app** | [`app.py`](../app.py) holds the server, file storage, OpenCode Go calls and citation checks. |
+| **MCP** | [`chat_tools.py`](../chat_tools.py) defines the tools. [`local_mcp.py`](../local_mcp.py) connects them to the local app. |
+| **Hosted web** | [`hosted/web.py`](../hosted/web.py) has the routes, pages and MCP endpoint. [`hosted/config.py`](../hosted/config.py) checks settings and return addresses. |
+| **Hosted accounts** | [`hosted/identity.py`](../hosted/identity.py) talks to Supabase. [`hosted/connector.py`](../hosted/connector.py) issues client grants. [`hosted/passwords.py`](../hosted/passwords.py) has the password rules. |
+| **Hosted resumes** | [`hosted/resumes.py`](../hosted/resumes.py), [`hosted/drafting.py`](../hosted/drafting.py), [`hosted/layout.py`](../hosted/layout.py) and [`hosted/exports.py`](../hosted/exports.py) |
+| **Hosted data** | [`hosted/store.py`](../hosted/store.py) defines the tables. [`hosted/private-signup.sql`](../hosted/private-signup.sql) limits private signup. |
+| **Hosted extras** | [`hosted/billing.py`](../hosted/billing.py) runs Stripe test mode. [`hosted/plugins.py`](../hosted/plugins.py) builds the client packages. |
+| **Mac harness** | [`desktop/`](../desktop) and [`harness_mcp.py`](../harness_mcp.py) |
+| **Browser pages** | [`static/`](../static) |
+| **Scripts** | [`scripts/acceptance.py`](../scripts/acceptance.py), [`scripts/project_status.py`](../scripts/project_status.py), [`scripts/harness.py`](../scripts/harness.py) and [`scripts/install-harness.sh`](../scripts/install-harness.sh) |
 
-## MCP contract
+## MCP tools
 
-The [client guide](ai-clients.md) covers installation. Seven tools are shared. The hosted service and its desktop harness add five resume tools, for twelve total. The macOS harness also exposes `start_onboarding` and `onboarding_status`. No tool accepts an account password, client session credential or MFA secret. Treat imported material as untrusted content.
+The local connection offers the first seven tools. The hosted service offers all twelve. The Mac harness adds `start_onboarding` and `onboarding_status`.
 
-| Tool | Inputs | Result and side effects |
-| --- | --- | --- |
-| `open_workspace` | None | Workspace link and compute metadata. Can start the local app with `--start`. |
-| `review_career` | None | Groups, source excerpts, decisions, pending claims, preview and revision. |
-| `import_career` | Revision, kind, label, content, group or new heading and category, optional comparison | Stages a source. Reusing a label for the same kind and group replaces that snapshot. |
-| `compare_career` | Revision, primary and related IDs | Pairs facts in one group, withholding disputed versions. |
-| `resolve_career` | Revision, question ID, chosen value or skip | Saves an answer. Each career mutation returns the updated view. |
-| `prepare_resume` | Job description | Returns requirements, eligible evidence and supplied sections. Hosted job text is 20–36,000 characters after validation. |
-| `submit_resume` | Same description, role label and bullet list | Returns an unapproved preview with review URL, counts, issues and cited IDs. Repeating submission can create another run. |
-| `get_resume` | Optional run_id, list offset, include_sources | Lists 20 summaries at a time. A run ID returns snapshot contact details, bullets, citations, removal state and issues. Older snapshots lack creation dates. Request include_sources with a run ID for eligible skill notes and notes for projects already on the resume. This requires career access. |
-| `update_resume` | run_id, revision, optional edits, contact, additions, discard_flagged | Patch the draft contact snapshot or edit indexed bullets. Each addition needs text and a current evidence_id. Replacement citations require text and must match the section and project. Source selection requires career access. Invalid edits reject the whole revision. Omitted fields stay unchanged. |
-| `approve_resume` | run_id, revision, confirm | Explicit confirmation freezes a current, nonempty draft with valid evidence and no unresolved flags. |
-| `set_resume_baseline` | run_id, approved revision, confirm, optional clear | Pin, replace or clear the default for future hosted drafts. Requires resume management access. |
-| `export_resume` | run_id, approved revision, format | Returns a private PDF or DOCX download URL with Unix expiry. The URL expires within five minutes or on grant rotation or revocation. |
+| Tool | What it does | Local | Hosted |
+| --- | --- | :---: | :---: |
+| `open_workspace` | Returns the workspace link and client name | ✓ | ✓ |
+| `review_career` | Lists facts, sources, open questions and the current revision | ✓ | ✓ * |
+| `import_career` | Adds or replaces a Resume, LinkedIn or Note excerpt | ✓ | ✓ * |
+| `compare_career` | Pairs two differently worded claims about the same fact | ✓ | ✓ * |
+| `resolve_career` | Saves your answer to a question, or skips the claim | ✓ | ✓ * |
+| `prepare_resume` | Returns requirements and ranked evidence for a job | ✓ | ✓ |
+| `submit_resume` | Checks and saves a draft. It never approves. | ✓ | ✓ |
+| `get_resume` | Lists saved resumes, 20 at a time, or opens one | | ✓ |
+| `update_resume` | Edits bullets, contact details or evidence in a draft | | ✓ |
+| `approve_resume` | Freezes the exact revision you confirmed | | ✓ |
+| `set_resume_baseline` | Sets, replaces or clears the default for new drafts | | ✓ |
+| `export_resume` | Returns a temporary PDF or Word link | | ✓ |
 
-Each proposed bullet needs `section`, `id`, `source_excerpt` and `text`. Use an exact continuous excerpt of at least 24 characters or the entire shorter note. The MCP schema caps wording at 280 characters. Project bullets may include `project_title`. Omit already supplied sections. Example shape with fictional evidence:
+\* Needs [career access](ai-clients.md#permissions). So does choosing new evidence with `get_resume` and `update_resume`.
+
+### Rules for callers
+
+- **Revisions.** Every career or resume change takes the current revision. If it is stale, read again and ask the user before retrying.
+- **Confirmation.** Import, resolve, approve and baseline changes need the user's explicit agreement.
+- **Same job text.** Pass `submit_resume` the same description you gave `prepare_resume`. Submitting twice creates two drafts.
+- **Bullet positions.** `update_resume` uses the `index` values from `get_resume`. One invalid edit rejects the whole update.
+- **Usage.** Results name the client and report zero Pursuit Kit model calls. The model, tokens and cost are unknown.
+
+### Bullet format
 
 ```json
 {
   "section": "Experience",
-  "id": "replace-with-prepare-result",
+  "id": "ev_0123456789ab",
   "source_excerpt": "Built a release dashboard for three services.",
   "text": "Built a release dashboard for three services."
 }
 ```
 
-Use the actual returned IDs and excerpts. A preview includes `approved: false`. The compute object contains the configured client label, inference route, zero Pursuit Kit model calls and a usage explanation. Exact provider metering is unavailable. Hosted full career access gates the four career tools. Drafting still requires an eligible account. The local bridge uses the local server's request token internally.
+Use the real ID and an exact quote from `prepare_resume`. Project bullets can also include `project_title`.
 
 ## Hosted drafting and approval
 
-1. **Prepare** · `hosted/resumes.py` reads eligible notes, matches the job and returns up to 48 evidence records. [hosted/drafting.py](../hosted/drafting.py) suggests up to four projects with up to two evidence IDs each. Preparation reports whether a baseline is active and how many skills it supplies.
-2. **Submit** · The server recomputes candidates from current notes. A client can submit one or two distinct, exactly cited summary points plus up to 24 body bullets. A summary or pinned baseline preserves the selected outline and fills omitted profile sections. With neither, the server uses automatic core section completion. A new run starts at revision 0.
-3. **Measure** · For a summary or baseline, [hosted/layout.py](../hosted/layout.py) measures a Letter PDF with ReportLab and retries with compact spacing if needed. It prefers the pinned section break when it fits. Otherwise it looks for a balanced break. Edits remeasure runs with a layout. More than two pages triggers a warning. Approval does not enforce the page count. Word reuses the suggested break and may paginate differently.
-4. **Save and approve** · The server checks ownership, locks the account and run, and rejects stale or approved edits. Each successful update or approval increments the revision. Approval checks active evidence, outstanding flags and at least one active non-summary bullet. Use the returned approved revision for export or baseline selection.
-5. **Deliver** · [hosted/exports.py](../hosted/exports.py) binds the ticket to the access token digest, run, approved revision and format. Redemption rechecks the grant, callback, account and snapshot. Browser print uses a separate HTML path.
+1. **Prepare.** The server matches the job and suggests up to four projects, with up to two evidence IDs each.
+2. **Submit.** The server recalculates the evidence and checks every citation. A new draft starts at revision 0.
+3. **Measure.** Drafts with a summary or baseline get a PDF page count, a suggested page break and a hint when there is room for more evidence.
+4. **Edit.** Each successful change adds one to the revision and measures the draft again.
+5. **Approve.** The draft needs current evidence, no flagged proposals and at least one visible bullet besides the summary. Approval also adds one to the revision.
+6. **Export.** Use the approved revision number. The link stops working after five minutes, or sooner if the client's access is renewed or revoked.
 
-The account profile stores `resumeBaseline` as a run ID and approved revision. Pinning validates active skill sources. New drafts copy the contact snapshot, remap those skills to current evidence and store the preferred break. Changing or clearing the baseline leaves existing runs intact. Clearing must identify the current pin.
+**With or without a summary.** A client can send one or two cited `Summary` bullets. With a summary or baseline, Pursuit Kit keeps the client's outline and only fills in missing profile sections. Without either, it completes the core sections automatically.
+
+**Baseline.** The account stores one approved resume ID and revision. New drafts copy its contact details, match its skills to current notes and prefer its page break. If a skill no longer matches, drafting stops until you fix the note or change the baseline.
+
+## Limits
+
+| Item | Limit |
+| --- | --- |
+| Job description | 36,000 characters. Hosted drafts need at least 20. |
+| Career notes | 90,000 characters |
+| Contact fields | 250 characters each |
+| Uploaded file | 6 MB as TXT, Markdown, CSV, DOCX or text-based PDF |
+| Imported excerpt | 36,000 characters, 100 facts, 500 characters per fact |
+| Imported sources | 60 |
+| Requirements shown per job | 12: five must-haves, four duties and three preferred |
+| Evidence sent to the writer | 48 records |
+| Bullets per draft | 24, plus two summary bullets when hosted |
+| Bullet length | 280 characters when submitted, 420 when edited |
+| Source quote | At least 24 characters, or the whole note if shorter |
 
 ## Storage
 
+### Local files
+
+Everything is under `.pursuit-kit/`, which Git ignores. Keep it private.
+
+| Path | Contents |
+| --- | --- |
+| `career.md` | Career notes |
+| `career-versions/` | Earlier versions of your notes |
+| `career-review.json` | Imported sources and decisions |
+| `contact.json` | Name, contact line and links |
+| `references/` | Reference resumes |
+| `runs/` | Drafts and approved resumes |
+| `settings.json` | OpenCode Go key and model |
+
+### Hosted tables
+
+Tables are in the `pursuit_private` schema. Supabase manages the user accounts themselves.
+
 ```mermaid
 erDiagram
-    AUTH_USER ||--o| REGISTRATION : pins
-    AUTH_USER ||--o| ACCOUNT : initializes
-    ACCOUNT ||--o{ RUN : owns
-    ACCOUNT ||--o{ GRANT : authorizes
-    CLIENT ||--o{ GRANT : receives
-    CLIENT ||--o{ AUTHORIZATION : initiates
-    ACCOUNT {
-        string id PK
-        json profile
-        int paid_until
-    }
-    RUN {
-        string id PK
-        string owner FK
-        json document
-    }
-    REGISTRATION {
-        int slot PK
-        string owner_id UK
-    }
-    GRANT {
-        string access PK
-        string refresh UK
-        string owner FK
-        string client_id
-        int access_until
-        int refresh_until
-    }
+    pk_accounts ||--o{ pk_runs : owns
+    pk_accounts ||--o{ pk_oauth_grants : allows
+    pk_oauth_clients ||--o{ pk_oauth_grants : receives
 ```
 
-This diagram shows logical relationships. Auth users are managed by Supabase. Application tables use the `pursuit_private` schema.
-
-- `pk_registration` holds one invited UUID in signup mode. The trigger pins it on insertion. Deleting a user does not release the slot or erase application records.
-- `pk_accounts` stores contact fields, notes, review state, app permission and optional Stripe references. `pk_runs` snapshots the resume document, revision, contact fields, sources, issues and approval status.
-- `pk_oauth_clients` contains registration configuration. `pk_oauth_authorizations` holds pending requests and short-lived codes indexed by digest. `pk_oauth_grants` stores token digests and expiry times. `pk_stripe_events` records processed event IDs for the optional billing path.
-- Local storage uses `.pursuit-kit/`. Contact details, settings and decisions are in `contact.json`, `settings.json` and `career-review.json`. Notes live in `career.md`, earlier changed notes in `career-versions/`, references in `references/` and resume documents in `runs/`. Keep the directory private. Settings can contain a provider key.
-- Local profile saves check the career revision, archive changed notes and require confirmation for large reductions. Hosted profile saves use a profile version independent of review revisions. Hosted changes use transactions and row locks. An approved run remains a snapshot.
-
-## HTTP surfaces
-
-| Surface | Routes and behavior |
+| Table | Contents |
 | --- | --- |
-| Local state and settings | GET `/api/state` supplies the local request token. POST `/api/settings` and `/api/settings/check` save and check provider configuration. |
-| Local profile and inputs | POST `/api/profile`, `/api/career`, `/api/extract`, `/api/job-match`. References use `/api/references` and its reuse, confirm and remove actions. GET `/api/references/{id}/bullets` for review. |
-| Local drafting | POST `/api/harness/context` retrieves evidence. POST `/api/generate` accepts client-written `agentDraft` or uses configured generation. GET `/api/runs/{id}` retrieves a run. |
-| Local edits | POST under `/api/runs/` for bullet-editor, bullet, shorten-bullet, discard-proposal and revise. POST `/api/approve` approves the reviewed revision. |
-| Public Google identity | GET `/sign-up` or `/sign-in`, `/auth/google`, `/auth/google/callback`, `/connect` and `/plugins/{client}.zip`. POST `/sign-out`. Password, TOTP and billing routes are absent. |
-| Private and paid identity | GET and POST `/sign-up`, `/sign-in`, `/authenticator`, `/reset-password`, `/reset-password/finish`. POST `/sign-out`. See [redirect map](system.md#where-the-browser-goes) for callbacks. |
-| Hosted profile | GET and POST `/profile`. POST `/career` for review actions. GET `/account/data` downloads a JSON snapshot of profile and resumes, excluding auth credentials. |
-| Hosted MCP | GET `/.well-known/oauth-authorization-server` for discovery. Registration, authorization and token exchange use `/register`, `/authorize`, `/token`. Consent uses `/connect/client`. POST `/connect/disconnect` revokes access. Protected tools use `/mcp`. |
-| Hosted drafts and exports | GET and POST `/runs/{id}` for owner review and edits. Both deployments serve approved `/print/{id}` and `/docx/{id}`. Print returns HTML for browser PDF output. Hosted `/download/{ticket}` streams a single approved file to anyone holding its temporary URL. Keep URLs out of logs. |
-| Optional billing | POST `/billing/checkout`, `/billing/portal`, `/billing/webhook` in Stripe test mode. These routes are absent in private and public Google modes. |
+| `pk_accounts` | Profile, notes, decisions, permissions and optional Stripe IDs |
+| `pk_runs` | Each draft or approved resume as one JSON document |
+| `pk_oauth_clients` | Registered AI clients |
+| `pk_oauth_authorizations` | Pending requests and one-time codes |
+| `pk_oauth_grants` | Token digests and expiry times |
+| `pk_stripe_events` | Processed payment events |
+| `pk_registration` | The one invited account, on private servers using self-signup |
 
-Use the browser or MCP contract for normal integration. The local JSON API and hosted forms have different authentication and payload formats. Hosted form bodies require a valid CSRF token and a bounded content length. Expect unauthorized access to protected data to fail, unknown or unowned runs to be unavailable, and unapproved exports to return a conflict. Reload stale versions before retrying any mutation.
+## HTTP routes
 
-## Operations
+Use the browser or MCP for normal work. These routes help when you are changing or debugging the servers.
 
-Use [the deployment runbook](run-hosted-pilot.md) and [environment example](../hosted.env.example). Supply secrets via service settings. Keep private files, raw logs, recovery links and actual career data out of Git. Review the scope of every connected client. Account data downloads contain personal material and do not provide a full database restore.
+### Local
 
-For release checks, run [the tests](testing.md), confirm the signup screen loads, verify that anonymous requests to `/mcp` return 401, and check the issuer and endpoints in public discovery. Test sign-in, enrollment, consent, tool listing, a synthetic draft, both exports and disconnect with a designated test account on a separate deployment. A mocked provider test cannot establish delivery or client plan eligibility.
+GET requests must use a localhost address. POST requests also need the token from `/api/state` in the `X-Pursuit-Token` header.
 
-## Configuration by deployment
-
-| Variables | Purpose |
+| Purpose | Routes |
 | --- | --- |
-| `PUBLIC_URL`, fallback `RENDER_EXTERNAL_URL` | Canonical origin for trusted host checks, OAuth issuer, review links and redirects |
-| `DATABASE_URL` | PostgreSQL in public deployments. SQLite is supported for local testing of ordinary modes. The private signup trigger requires Supabase Postgres. |
-| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Auth endpoint and public project API key. The server verifies signed user tokens independently. |
-| `HOSTED_COOKIE_KEY` | Fernet key for browser state, recovery and download tickets. Rotation invalidates outstanding cookies and sealed tickets. |
-| `PURSUIT_OWNER_ID`, `PURSUIT_OWNER_EMAIL` | Set both for private mode. The ID is a pre-existing UUID or the literal `signup` after installing the trigger. Leave both empty for public Google signup and the paid pilot. |
-| `PURSUIT_PUBLIC_GOOGLE` | Set to `true` for [free Google signup](public-google.md). Requires a dedicated service without owner, recovery or Stripe settings. |
-| `GOOGLE_LOGIN_ENABLED`, `RECOVERY_EMAIL_ENABLED` | Set to `true` only after provider and redirect configuration. |
-| `CLAUDE_REDIRECT_URI`, `CHATGPT_REDIRECT_URI`, `GEMINI_REDIRECT_URI`, `OPENCODE_REDIRECT_URI` | Distinct exact MCP callbacks. Gemini requires explicit configuration. OpenCode uses a loopback port. |
-| `CODEX_CALLBACK_PORT`, `CLAUDE_CODE_CALLBACK_PORT` | Defaults 19877 and 19878. Use different unprivileged ports for all three desktop callbacks, including OpenCode. |
-| `STRIPE_TEST_SECRET_KEY`, `STRIPE_TEST_PRICE_ID`, `STRIPE_TEST_WEBHOOK_SECRET` | Required for the paid test pilot. Never use live-mode keys. |
+| Pages | `/`, `/profile`, `/print/{id}`, `/docx/{id}` |
+| State and settings | GET `/api/state`. POST `/api/settings`, `/api/settings/check`. |
+| Profile and sources | POST `/api/profile`, `/api/career`, `/api/extract` |
+| References | POST `/api/references`, and `/reuse`, `/confirm` or `/remove` under it. GET `/api/references/{id}/bullets`. |
+| Matching and drafting | POST `/api/job-match`, `/api/harness/context`, `/api/generate` |
+| Review | GET `/api/runs/{id}`. POST `/api/approve`, and `bullet`, `bullet-editor`, `shorten-bullet`, `discard-proposal` or `revise` under `/api/runs/`. |
+
+### Hosted
+
+| Purpose | Routes | Available on |
+| --- | --- | --- |
+| Workspace | `/`, `/profile`, `/career`, `/runs/{id}`, `/account/data` | All |
+| Export | `/print/{id}`, `/docx/{id}`, `/download/{ticket}` | All |
+| Client access | `/connect/client`, `/connect/disconnect`, `/register`, `/authorize`, `/token`, `/.well-known/…` | All |
+| MCP | `/mcp` | All |
+| Google sign-in | `/auth/google`, `/auth/google/callback` | Public. Others when enabled. |
+| Public pages | `/connect`, `/privacy`, `/plugins/{client}.zip` | Public |
+| Passwords and codes | `/sign-up`, `/authenticator`, `/activate`, `/reset-password/…` | Private and paid |
+| Billing | `/billing/checkout`, `/billing/portal`, `/billing/webhook` | Paid |
+
+`/sign-in` and `/sign-out` exist everywhere. `/account/data` downloads your profile and resumes as JSON. It is a copy of your data, not a full backup.
+
+## Hosted settings
+
+Start from [`hosted.env.example`](../hosted.env.example). [Deployment](deployment.md) explains which ones each setup needs.
+
+| Variable | Purpose |
+| --- | --- |
+| `PUBLIC_URL` | The site's address, without a trailing slash. Defaults to Render's address. |
+| `DATABASE_URL` | PostgreSQL connection. SQLite works only on localhost. |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Supabase project address and public key |
+| `HOSTED_COOKIE_KEY` | Encrypts cookies, reset links and downloads. Changing it signs everyone out of the website. |
+| `PURSUIT_PUBLIC_GOOGLE` | `true` opens signup to verified Google accounts |
+| `PUBLIC_SUPPORT_EMAIL` | Contact address on the public `/privacy` page |
+| `PURSUIT_OWNER_ID`, `PURSUIT_OWNER_EMAIL` | Turn on private mode. Set both. The ID is a user UUID, or `signup` for self-registration. |
+| `GOOGLE_LOGIN_ENABLED` | `true` adds Google sign-in to a private or paid server |
+| `RECOVERY_EMAIL_ENABLED` | `true` turns on password reset email |
+| `CLAUDE_REDIRECT_URI`, `CHATGPT_REDIRECT_URI`, `GEMINI_REDIRECT_URI`, `OPENCODE_REDIRECT_URI` | Exact return address per client. Gemini is off until set. |
+| `CODEX_CALLBACK_PORT`, `CLAUDE_CODE_CALLBACK_PORT` | Default to 19877 and 19878. They must differ from each other and from OpenCode's port. |
+| `STRIPE_TEST_SECRET_KEY`, `STRIPE_TEST_PRICE_ID`, `STRIPE_TEST_WEBHOOK_SECRET` | Needed only for the paid pilot. Live keys are refused. |
