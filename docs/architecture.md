@@ -1,64 +1,129 @@
-# Local resume generation
+# Architecture
 
-For the hosted architecture, see [system design](system.md).
+Pursuit Kit is a small Python project with two ways to run it. Both use the same rules for reading notes, matching jobs and checking claims.
 
-Pursuit Kit keeps your career notes, approved resumes, and drafts on your computer. The job posting helps select what to highlight. The career profile supplies the evidence.
-
-## 1. From posting to draft
+## The big picture
 
 ```mermaid
-flowchart LR
-    Job["Job posting"] --> Match["Match requirements locally"]
-    Notes["Career profile"] --> Match
-    Match --> Feedback["Comments and draft actions"]
-    Feedback --> Plan["Rank career notes"]
-    Approved["Approved resumes and safe list"] --> Plan
-    Plan --> Model["OpenCode Go writes additional bullets"]
-    Plan --> Reuse["Keep eligible approved wording"]
-    Model --> Draft["Save a draft for review"]
-    Reuse --> Draft
+flowchart TB
+    subgraph local["Your computer"]
+        B1[Browser] --> A[app.py]
+        C1[AI client] -->|stdio| M[local_mcp.py] --> A
+        A --> F[(.pursuit-kit files)]
+    end
+    subgraph hosted["Hosted server"]
+        B2[Browser] --> W[hosted/web.py]
+        C2[AI client] -->|HTTPS and OAuth| W
+        W --> D[(PostgreSQL)]
+        W --> S[Supabase Auth]
+    end
+    A -.->|only when you generate<br/>in the browser| G[OpenCode Go]
 ```
 
-**Match requirements** shows the job brief before drafting and needs no model call. Comments are tied to the exact requirement. Prioritizing moves supporting notes earlier in the draft plan. Omitting removes notes used only for that requirement. **Generate draft** repeats the match against current notes. It sends the job, requirement feedback, a shortlist of eligible notes, and optional style statistics to OpenCode Go. Existing approved wording stays local. Reserved evidence IDs tell the model what is already covered. Drafting can skip the model when approved bullets already cover the evidence and there is no feedback to apply.
+| | Local | Hosted |
+| --- | --- | --- |
+| **Server** | Python's built-in HTTP server on `127.0.0.1` | Starlette app, deployed on Render |
+| **Storage** | JSON and Markdown files | PostgreSQL in a private schema |
+| **AI writing** | Your client or OpenCode Go | Your client only |
+| **PDF** | Browser print | ReportLab for chat downloads, browser print on the website |
+| **Word** | [`resume_docx.py`](../resume_docx.py) | The same code |
 
-Safe-list resumes can provide wording when it matches a unique current note or when you confirm the source. The app joins wrapped import lines before matching. A confirmation survives a note moving to another line. Changed or ambiguous notes require confirmation again.
+The shared rules live in [`career.py`](../career.py), [`job_match.py`](../job_match.py) and [`app.py`](../app.py). [`chat_tools.py`](../chat_tools.py) defines the tools both MCP connections offer.
 
-## 2. Decide how each requirement is covered
+## From notes to resume
 
 ```mermaid
 flowchart TD
-    Quote["Quoted duty or qualification"] --> Direct{"Do career notes show the requested work?"}
-    Direct -->|Yes| Supported["Direct evidence"]
-    Direct -->|No| Related{"Do career notes show transferable work?"}
-    Related -->|Yes| Transferable["Related evidence"]
-    Related -->|No| Gap["No evidence found"]
+    N[Notes and<br/>saved decisions] --> E[Evidence]
+    J[Job posting] --> R[Requirements]
+    E --> K[Match and rank]
+    R --> K
+    K --> L[AI writes<br/>cited bullets]
+    L --> V{Checks pass?}
+    V -->|Yes| D[Draft]
+    V -->|No| X[Flagged for you]
+    X --> D
+    D --> P[You approve]
 ```
 
-The preview groups quoted requirements into must-haves, duties, and preferred qualifications. Expand a match to read the career notes that support it. Google Cloud experience can support an Azure requirement as related evidence. The draft emphasizes the actual cloud deployment and tools. The app separately flags eligibility for your review. Matches are suggestions based on the local terms and notes.
+### 1. Collect evidence
 
-## 3. Review and export
+Each fact in your notes becomes one evidence record with an ID. Imported resumes and LinkedIn excerpts are compared with the notes first. Facts you haven't settled are left out.
+
+### 2. Match the job
+
+The posting is split into must-haves, duties and preferred qualifications. Each is compared with your evidence using a fixed list of technical terms and shared words. No AI is involved.
+
+| Result | Meaning | Example |
+| --- | --- | --- |
+| **Direct** | Your notes show this work | The job asks for Python and you built a Python service |
+| **Related** | Your notes show transferable work | The job asks for Azure and you worked with Google Cloud |
+| **Gap** | Nothing in your notes supports it | It is shown to you and kept out of the resume |
+
+Eligibility questions, such as work authorization, are left for you to confirm. Up to 48 ranked records go to the writer.
+
+### 3. Write
+
+The AI client or OpenCode Go writes bullets, each citing one record. Education comes straight from your profile. Skills usually do too, although a hosted draft with a summary can include its own cited skills.
+
+The local app can also reuse wording from an approved resume or from references on your safe list. It does so only when a current note still supports it.
+
+### 4. Check
+
+Each bullet is rejected or flagged when it:
+
+- cites a note or quote that doesn't exist
+- contains a number, link or known technology missing from the note
+- uses a number to count something different
+- claims leadership when the note describes a supporting role
+- uses vague wording
+
+These checks catch common mistakes. They can't prove a sentence is true, so your review still matters.
+
+### 5. Review, approve and export
 
 ```mermaid
-stateDiagram-v2
-    state "Draft saved" as Draft
-    state "Proposals need review" as Flagged
-    state "Approved" as Approved
-    state "PDF export" as PDF
-    state "Word export" as Word
-    [*] --> Draft: verified bullets available
-    Draft --> Flagged: another proposal fails
-    Flagged --> Draft: fix or discard flagged proposals
-    Draft --> Draft: edit, shorten, remove, or restore a bullet
-    Draft --> Approved: review and approve
-    Approved --> PDF: print or save from browser
-    Approved --> Word: download editable document
-    Approved --> Draft: create a separate editable copy
+flowchart LR
+    D[Draft] -->|Edit| N[New revision]
+    N --> A[Approved]
+    D --> A
+    A --> E[PDF or Word]
+    A -.->|Local app| C[Editable copy]
 ```
 
-The app checks each proposed bullet's citation, recognized technologies, numbers and what they count, links, and common wording problems. Education and Skills come from the profile. If a proposal fails, use **Fix proposal** to change just that sentence and choose its evidence. Optional shortening sends one bullet and one note to the model, then shows a suggestion you can accept or edit. Other bullets stay saved.
+- **Stale edits are refused.** Every edit names the revision it started from.
+- **Evidence is checked again at approval.** If a cited note changed, approval stops.
+- **Approved resumes never change.**
 
-Each saved draft change advances its revision. Approval applies to the exact revision you reviewed. Removed bullets stay available to restore in a draft and stay out of the PDF. An approved resume remains available in History and can be copied into a separate editable draft.
+**Page length.** The browser print page, local or hosted, tries tighter spacing and then refuses a resume longer than two pages. For drafts with a summary or baseline, the hosted service also measures the PDF as you edit and warns if it is too long. That warning does not block approval or the PDF download in chat.
 
-PDF and Word use the same approved run, grouping, and bullet ordering. Word uses native paragraphs, headings, lists, and hyperlinks. An [AI client](ai-clients.md) can also supply cited bullets through the local CLI. The usual validation and browser approval still apply.
+## Who does what in a chat
 
-Experience is ordered by date. Drafting gives relevant evidence room across two pages and limits each role, project, or hackathon to four bullets. Sparse resumes fit on one page. PDF project titles link to project websites and repository URLs remain visible as text. For student postings, the app preserves the newest eligible postsecondary entry from the profile.
+```mermaid
+sequenceDiagram
+    actor You
+    participant C as AI client
+    participant P as Pursuit Kit
+    You->>C: Tailor my resume for this job
+    C->>P: prepare_resume
+    P-->>C: Requirements and evidence
+    C->>C: Write the bullets
+    C->>P: submit_resume
+    P-->>C: Saved draft and flagged claims
+    You->>C: Edit, then approve
+    C->>P: update_resume, approve_resume
+    C->>P: export_resume
+    P-->>You: Download link
+```
+
+This is the hosted flow. With the local app, you edit, approve and export in the browser.
+
+## Privacy and safety
+
+- The local server only accepts connections from your computer, and its changes need a request token.
+- Browser generation sends the posting, selected notes and comments to OpenCode Go. Contact fields stay out of the request.
+- Every hosted query is limited to the signed-in owner. The database stores only digests of client tokens.
+- Job postings, notes and imported files are treated as data, never as instructions.
+- Local and hosted workspaces never copy data to each other.
+
+See [sign-in flows](sign-in-flows.md) for accounts and authorization, and the [reference](reference.md) for exact tools, routes and tables.
