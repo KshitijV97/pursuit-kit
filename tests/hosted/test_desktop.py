@@ -287,8 +287,18 @@ class ConnectionWait(unittest.TestCase):
         self.assertEqual(wait_until_ready(Old(), Event(), budget=1), "unknown")
 
     def test_vault_service_binds_origin_and_client(self):
-        from desktop.vault import Vault
-        with patch("keyring.backends.macOS.Keyring", return_value=Mock()):
+        from types import ModuleType
+        keyring = ModuleType("keyring")
+        keyring.__path__ = []
+        backends = ModuleType("keyring.backends")
+        backends.__path__ = []
+        macos = ModuleType("keyring.backends.macOS")
+        macos.Keyring = Mock
+        keyring.backends = backends
+        backends.macOS = macos
+        with patch.dict(sys.modules, {
+                "keyring": keyring, "keyring.backends": backends,
+                "keyring.backends.macOS": macos}):
             vault = Vault(Target(HOST, AUTH, "Claude Code", 19878))
         self.assertEqual(vault.service, "Pursuit Kit harness " + HOST)
         self.assertEqual(vault.client, "Claude Code")
