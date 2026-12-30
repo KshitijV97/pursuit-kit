@@ -71,3 +71,7 @@ The [hosted workspace](docs/system.md) uses a separate account and PostgreSQL da
 Run the unit tests from the repository root with `.venv/bin/python -m unittest discover -s tests/unit`. See the [testing guide](docs/testing.md) for browser, hosted and MCP tests with synthetic data.
 
 [Documentation index](docs/README.md) · [Generation diagrams](docs/architecture.md) · [API and storage reference](docs/reference.md) · [Deployment](docs/run-hosted-pilot.md) · [Developer handoff](docs/handoff.md)
+
+The evidence workflow was inspired by [Claude Resume Kit](https://github.com/ARPeeketi/claude-resume-kit).
+
+[Apache 2.0 license](LICENSE)
