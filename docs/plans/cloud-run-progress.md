@@ -14,8 +14,8 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 | M1 | Complete | Not started | Not started | Container build (M2) |
 | M2 | Complete | Not started | Not started | Static guide (M3) |
 | M3 | Complete | Not started | Not started | M4a/M4b flows |
-| M4a | Not started | Not started | Not started | Inline sign-in behind flag |
-| M4b | Not started | Not started | Not started | Email profile at consent, desktop status |
+| M4a | Complete | Not started | Not started | Flag default false; verify staging before turning on |
+| M4b | Complete | Not started | Not started | Staging verification |
 | M4c | Deferred | — | — | Follow-up only |
 | M5 | Not started | Not started | Not started | Deployment assets and CI |
 | M6 | Runbook pending | Not started | Not started | Operator provisioning |
@@ -238,7 +238,71 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 
 ## M4a / M4b — Sign-in and consent flow
 
-Pending. M4c is deferred as requested.
+### Changes
+
+- `hosted/config.py`, `hosted.env.example`: added validated
+  `INLINE_CONNECT_LOGIN` defaulting to `false`.
+- `hosted/web.py` M4a: extracted `begin_sign_in(handle)` from the `/sign-in`
+  GET branch, validates pending requests, issues a fresh CSRF token and sets
+  the sealed handle cookie. With the flag on, unsigned `/connect/client` GET
+  renders the sign-in page directly (one fewer 303); with it off, existing
+  redirect assertions remain. All forms keep their original actions (`/sign-in`,
+  `/sign-up`, `/reset-password`, `/authenticator`, `/connect/client`).
+  Email sign-in with the flag on and open signup also renders a separate
+  create-account form on the same screen with the same CSRF context. Login
+  errors rewrite the sealed cookie preserving CSRF/handle. Signup, recovery
+  links and recovery callbacks carry or explicitly keep the pending handle;
+  successful recovery returns to `/sign-in?connect=…` only when the pending
+  request is still valid, otherwise `/sign-in`. Expired pending requests after
+  successful login offer a fresh client authorization without restarting
+  signup. Sign-out continues to clear the cookie.
+- `hosted/web.py` M4b: empty `PURSUIT_PUBLIC_SIGNUP` accounts now get the same
+  optional first-profile setup at consent after MFA on both GET and POST.
+  Denial creates no profile; consent without profile fields stays allowed;
+  career editing remains off unless chosen; existing profile data is never
+  overwritten (`WorkspaceOAuth.consent(initial_profile=...)` checks the locked
+  account and returns the profile-changed error, preserving both profile and
+  pending request).
+- `desktop/account.py` and `desktop/wizard.py`: added one-budget readiness
+  probe (`wait_until_ready`, safe GET `/readyz` only, exact ready JSON,
+  old-server 404/405 fall back to interactive login). The wizard runs the probe
+  off the Qt UI thread and shows a cancellable "Connecting to your workspace"
+  dialog only when the probe takes longer than 200 ms. The 90-second timeout is
+  one total deadline: each attempt's timeout and backoff are clipped to the
+  remaining budget. Cancel stops waiting and raises `Cancelled`. Keychain
+  service/client binding is unchanged (`Pursuit Kit harness <origin>`, client).
+- `docs/sign-in-flows.md`, `docs/reference.md`, `docs/desktop-onboarding.md`:
+  documented the flag, first-consent setup for public email, recovery handle
+  behavior and the cancellable desktop wait.
+
+### Verification
+
+- `.venv/bin/python -m unittest` across `test_codex_signup.py`,
+  `test_public_signup.py`, `test_public_google.py`, `test_desktop.py`,
+  `test_desktop_ui.py`, `test_paid_workspace.py`, `test_local_mcp.py`,
+  `test_runtime.py`, `test_onboarding_baseline.py` and new UI/cancel tests:
+  passing (1 Postgres opt-in skip without env).
+- Both flag states are covered in `test_codex_signup.py`,
+  `test_public_signup.py` and `test_public_google.py`.
+- Tests assert no verifier, callback code or token is echoed; other-browser
+  email confirmation resumes through sign-in; expired pending after login
+  offers fresh authorization; replayed code and wrong PKCE verifier are
+  rejected; abandoned first handle is replaced by the newest handle; public
+  email first consent saves optional profile with career editing off by
+  default and no overwrite; desktop probe runs off the UI thread, cancels, and
+  shares one total budget; returning clients reach MCP with a valid grant and
+  no browser cookies; refresh rotation keeps scopes and rejects reuse.
+
+### Deferred
+
+- **M4c email OTP experiment is deferred** as instructed. The link-based flow
+  remains for migration.
+
+### Skipped or pending
+
+- `INLINE_CONNECT_LOGIN` stays false until staging tests the new deployments.
+- Recording the real Mac Keychain prompt and live SMS/email delivery needs an
+  operator Mac and accounts.
 
 ## M5 — Deployment assets and CI
 

@@ -397,7 +397,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                     + '<p><a href="/account/data">Download workspace data</a></p>'
                     + form("/sign-out", csrf, "", "Sign out"))
 
-    def sign_in_form(csrf, handle, email="", error=None):
+    def sign_in_form(csrf, handle, email="", error=None, combined=False):
         client = pending_client(handle)
         if config.public_google:
             return access(f"Connect {client}" if client else "Sign in to Pursuit Kit",
@@ -409,25 +409,43 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                   '<p class="divider">or use email</p>' if config.google_login else "")
         links = ""
         if config.recovery_email:
-            links = '<p><a href="/reset-password">Forgot password?</a></p>'
+            links = f'<p><a href="/reset-password{connect_query(handle)}">Forgot password?</a></p>'
             if config.owner_id and config.owner_id != "signup":
-                links += '<p>First visit? <a href="/activate">Set up your password</a></p>'
+                links += f'<p>First visit? <a href="/activate{connect_query(handle)}">Set up your password</a></p>'
         if config.signup_enabled:
             links += f'<p>First visit? <a href="/sign-up{connect_query(handle)}">Create your account</a></p>'
         intro = '<p>Use the email reserved for your private workspace.</p>' if config.owner_id else ""
         title = f"Connect {client}" if client else "Sign in"
         notice = f'<p role="alert">{escape(str(error))}</p>' if error else ""
-        return page(title, intro + google + notice + form("/sign-in", csrf,
+        body = (intro + google + notice + form("/sign-in", csrf,
             f'<label>Email<input type="email" name="email" value="{escape(email)}" required autocomplete="username"></label>'
             '<label>Password<input type="password" name="password" required autocomplete="current-password"></label>',
-            "Sign in with email") + links, 400 if error else 200, compact=True)
+            "Sign in with email") + links)
+        if combined and config.signup_enabled and not config.owner_id:
+            body += ('<section aria-labelledby="create-account-title">'
+                     '<h2 id="create-account-title">New here? Create your account</h2>'
+                     '<p>Confirm your email, set up an authenticator app, then approve this connection. '
+                     'You can add or review your career profile during approval.</p>'
+                     + form("/sign-up", csrf,
+                            f'<label>Email<input type="email" name="email" value="{escape(email)}" '
+                            'required autocomplete="username"></label>'
+                            f'<label>Password<input type="password" name="password" minlength="{MIN_LENGTH}" '
+                            f'maxlength="{MAX_LENGTH}" required autocomplete="new-password"></label>',
+                            "Create account") + '</section>')
+        return page(title, body, 400 if error else 200, compact=True)
+
+    def begin_sign_in(handle="", *, combined=False):
+        if handle:
+            pending_client(handle)
+        csrf = token_urlsafe(24)
+        return write_cookie(sign_in_form(csrf, handle, combined=combined),
+                            {"csrf": csrf, "handle": handle})
 
     async def sign_in(request):
         state = read_cookie(request)
         if request.method == "GET":
-            csrf = token_urlsafe(24)
             handle = request.query_params.get("connect", "")
-            return write_cookie(sign_in_form(csrf, handle), {"csrf": csrf, "handle": handle})
+            return begin_sign_in(handle)
         data = await fields(request)
         password = data.get("password", "")
         text(password, 1024, "Password")
@@ -437,7 +455,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         try:
             token = await run_in_threadpool(identity.sign_in, email, password)
         except AuthRequestError as exc:
-            return sign_in_form(state["csrf"], state.get("handle", ""), email, exc)
+            kept = {"csrf": state.get("csrf") or token_urlsafe(24), "handle": state.get("handle", "")}
+            return write_cookie(sign_in_form(kept["csrf"], kept["handle"], email, exc), kept)
         checked_owner(await run_in_threadpool(identity.claims, token, False))
         return write_cookie(RedirectResponse("/authenticator", 303),
                             {"csrf": token_urlsafe(24), "stage": "challenge", "token": token,
@@ -514,7 +533,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         owner = checked_owner(claims)
         if recovery:
             return write_cookie(RedirectResponse("/reset-password/finish", 303),
-                                {"csrf": token_urlsafe(24), "stage": "recovery_verified", "token": upgraded})
+                                {"csrf": token_urlsafe(24), "stage": "recovery_verified", "token": upgraded,
+                                 "handle": state.get("handle", "")})
         return finish_login(owner, upgraded, state)
 
     def finish_login(owner, token, state):
@@ -529,7 +549,11 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                     raise
         handle = state.get("handle")
         if handle and not connector.pending(handle):
-            response = access("Connection expired", "<p>You’re signed in. Restart the connection from your AI client.</p>")
+            response = access("Connection expired",
+                '<p>You’re signed in, but this connection request expired. '
+                'Return to your AI client and start a fresh authorization. '
+                'You do not need to create your account again.</p>'
+                '<p><a class="button" href="/">Open your workspace</a></p>')
         else:
             response = RedirectResponse("/connect/client?request=" + quote(handle) if handle else "/", 303)
         return write_cookie(response,
@@ -639,7 +663,11 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         setup = request.url.path == "/activate"
         if setup and not config.owner_id:
             raise HTTPException(404)
+        state = read_cookie(request)
         if request.method == "GET":
+            handle = request.query_params.get("connect", "") or state.get("handle", "")
+            if handle:
+                pending_client(handle)
             csrf = token_urlsafe(24)
             title = "Set up your password" if setup else "Reset password"
             where = "any browser" if config.owner_id else "this same browser"
@@ -647,7 +675,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                 f'<p>Enter your workspace email. Open the latest link in {where}, then verify with an authenticator app.</p>'
                 + form(request.url.path, csrf, '<label>Email<input name="email" type="email" required autocomplete="email"></label>',
                        "Send setup link" if setup else "Send reset link")
-                + '<a href="/sign-in">Back to sign in</a>'), {"csrf": csrf})
+                + f'<a href="/sign-in{connect_query(handle)}">Back to sign in</a>'),
+                {"csrf": csrf, "handle": handle})
+        handle = state.get("handle", "")
         data = await fields(request)
         email = text(data.get("email", ""), 254, "Email").strip().lower()
         verifier, params = pkce()
@@ -655,7 +685,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         if config.owner_id:
             # Bind the verifier to this private deployment. The provider still requires
             # its matching one-time code and the app independently requires MFA.
-            payload = json.dumps({"recovery": verifier, "owner": config.owner_id}).encode()
+            payload = json.dumps({"recovery": verifier, "owner": config.owner_id, "handle": handle}).encode()
             callback += "/" + seal.encrypt(payload).decode().rstrip("=")
         redirect = quote(callback, safe="")
         if not config.owner_id or email == config.owner_email:
@@ -669,7 +699,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         return write_cookie(access("Check your email",
             f"<p>If a reset link can be sent, open the latest link in {where}.</p>"
             "<p>Check spam and confirm you used your workspace email. Delivery limits apply.</p>"),
-            {} if config.owner_id else {"flow": "recovery", "verifier": verifier})
+            {} if config.owner_id else {"flow": "recovery", "verifier": verifier, "handle": handle})
 
     async def auth_callback(request):
         state = read_cookie(request)
@@ -686,7 +716,8 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
                 payload = json.loads(seal.decrypt((ticket + "=" * (-len(ticket) % 4)).encode(), ttl=3600))
                 if payload.get("owner") != config.owner_id:
                     raise InvalidToken
-                state = {"flow": "recovery", "verifier": payload["recovery"]}
+                state = {"flow": "recovery", "verifier": payload["recovery"],
+                         "handle": payload.get("handle", "")}
             except (InvalidToken, ValueError, KeyError):
                 state = {}
         try:
@@ -726,7 +757,9 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             return password_form(state["csrf"], error=exc)
         await run_in_threadpool(connector.disconnect, str(UUID(claims["sub"])))
         await run_in_threadpool(identity.call, "POST", "/logout?scope=global", None, state["token"])
-        return write_cookie(RedirectResponse("/sign-in", 303), {})
+        handle = state.get("handle", "")
+        target = "/sign-in" + connect_query(handle) if handle and connector.pending(handle) else "/sign-in"
+        return write_cookie(RedirectResponse(target, 303), {})
 
     def profile_version(profile):
         # Library edits use their own revision and do not overwrite this form.
@@ -830,13 +863,16 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             if not client:
                 raise HTTPException(400, "This connection expired. Start again from your AI client.")
             if not owner:
+                if config.inline_connect_login:
+                    return begin_sign_in(handle, combined=config.signup_enabled)
                 return RedirectResponse("/sign-in?connect=" + quote(handle), 303)
             csrf = read_cookie(request)["csrf"]
             hidden = f'<input type="hidden" name="request" value="{escape(handle)}">'
             with sessions() as db:
                 account = workspace(db, owner)
                 paid = account.paid
-                first = config.public_google and not account.profile
+                public_profile = config.public_google or config.public_signup
+                first = public_profile and not account.profile
                 access = ("Career editing is enabled. This client can read notes and imported excerpts, "
                           "replace sources and save decisions." if account.profile.get("allowCareerTools")
                           else "Full career access is off. You can enable it in Career profile.")
@@ -868,7 +904,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
         data = await fields(request)
         allow = data.get("allow") == "yes"
         profile = None
-        if config.public_google and allow and "name" in data:
+        if (config.public_google or config.public_signup) and allow and "name" in data:
             name = text(data["name"], 250, "Name")
             if not name:
                 raise UserError("Enter a name for your resume.")

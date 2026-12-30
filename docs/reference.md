@@ -175,6 +175,7 @@ Start from [`hosted.env.example`](../hosted.env.example). [Deployment](deploymen
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Supabase project address and public key |
 | `HOSTED_COOKIE_KEY` | Encrypts cookies, reset links and downloads. Changing it signs everyone out of the website. |
 | `PURSUIT_PUBLIC_SIGNUP` | `true` enables [verified email signup](deployment.md#public-with-email) with MFA and no checkout. Leave owner and Stripe settings empty and Google-only mode off. |
+| `INLINE_CONNECT_LOGIN` | `true` renders the sign-in page directly from an unsigned `/connect/client` request, removing one internal 303. Default `false`; enable only after testing the deployment. |
 | `PURSUIT_PUBLIC_GOOGLE` | `true` opens signup to verified Google accounts |
 | `PUBLIC_SUPPORT_EMAIL` | Contact address on the public `/privacy` page |
 | `PURSUIT_OWNER_ID`, `PURSUIT_OWNER_EMAIL` | Turn on private mode. Set both. The ID is a user UUID, or `signup` for self-registration. |

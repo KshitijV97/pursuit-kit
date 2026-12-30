@@ -266,3 +266,49 @@ class PublicGoogle(HostedClientMixin, unittest.TestCase):
             self.assertTrue(target.startswith(callback + "?"), target)
             self.assertEqual(parse_qs(urlsplit(target).query)["state"], ["test-state"])
             browser.close()
+
+    def test_inline_connect_login_both_flag_states_and_first_profile(self):
+        for inline in (False, True):
+            with self.subTest(inline=inline):
+                settings = replace(self.settings, inline_connect_login=inline)
+                sessions = database("sqlite://")
+                identity = GoogleIdentity()
+                app = create_app(settings, sessions, identity)
+                with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
+                    with patch.object(self, "client", client), patch.object(self, "settings", settings):
+                        _, consent = self.authorization("d" * 48, settings.codex_redirect)
+                        signed_out = client.get(consent)
+                        if inline:
+                            self.assertEqual(signed_out.status_code, 200)
+                            self.assertIn("Connect Codex", signed_out.text)
+                            self.assertIn("Continue with Google", signed_out.text)
+                            self.assertIn('href="/auth/google"', signed_out.text)
+                            page = signed_out
+                        else:
+                            self.assertEqual(signed_out.status_code, 303)
+                            self.assertIn("/sign-in?connect=", signed_out.headers["location"])
+                            page = client.get(signed_out.headers["location"])
+                            self.assertEqual(page.status_code, 200)
+                        self.assertIn("Continue with Google", page.text)
+                        auth = client.get("/auth/google")
+                        self.assertEqual(auth.status_code, 303)
+                        params = parse_qs(urlsplit(auth.headers["location"]).query)
+                        self.assertEqual(params["redirect_to"], [ORIGIN + "/auth/google/callback"])
+                        callback = client.get("/auth/google/callback?code=" + OWNER)
+                        self.assertEqual(callback.status_code, 303)
+                        self.assertEqual(callback.headers["location"], consent)
+                        screen = client.get(consent)
+                        self.assertIn("Start your career profile", screen.text)
+                        self.assertIn(settings.codex_redirect, screen.text)
+                        self.assertIn("Allow Codex", screen.text)
+                        handle = parse_qs(urlsplit(consent).query)["request"][0]
+                        allowed = self.form("/connect/client", {
+                            "request": handle, "allow": "yes", "manage": "yes",
+                            "name": PROFILE["name"], "tools": "yes"}, screen.text)
+                        self.assertEqual(allowed.status_code, 303)
+                        self.assertTrue(allowed.headers["location"].startswith(
+                            settings.codex_redirect + "?"))
+                        with sessions() as db:
+                            account = db.get(Account, OWNER)
+                            self.assertEqual(account.profile["name"], PROFILE["name"])
+                            self.assertTrue(account.profile["allowCareerTools"])

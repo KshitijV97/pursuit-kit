@@ -1,5 +1,8 @@
 """Headless native wizard coverage using only synthetic information."""
 import os
+from threading import Event, get_ident
+import time
+from types import SimpleNamespace
 from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 from importlib.util import find_spec
@@ -142,3 +145,90 @@ class DialogTest(TestCase):
         self.assertEqual(seen, ["Connect your workspace", "Create account", "Create account", "Verify your inbox",
                                 "Set up your authenticator", "Career profile", "Authorize Codex?"])
         vault.replace.assert_called_once()
+
+
+@skipUnless(find_spec("PySide6") and find_spec("qrcode"), "Install requirements-harness.txt for UI tests")
+class ConnectionDialogTest(TestCase):
+    def setUp(self):
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        from PySide6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([])
+        self.app.setQuitOnLastWindowClosed(False)
+
+    def test_connection_status_is_off_ui_thread_and_cancellable(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QLabel, QPushButton
+        from desktop.account import Target
+        from desktop.wizard import Cancelled, wait_for_connection
+
+        main_thread = get_ident()
+        seen_threads, seen_titles = [], []
+        release = Event()
+
+        class SlowHTTP:
+            def get(self, path, timeout=None):
+                seen_threads.append(get_ident())
+                release.wait(5)
+                return SimpleNamespace(status_code=200, headers={},
+                                       json=lambda: {"status": "ready"})
+
+        flow = SimpleNamespace(http=SlowHTTP(), target=Target(HOST, AUTH, "Codex", 19877))
+
+        def cancel():
+            panel = self.app.activeModalWidget()
+            if panel:
+                seen_titles.append(panel.findChild(QLabel, "title").text())
+                for button in panel.findChildren(QPushButton):
+                    if button.text() == "Cancel":
+                        button.click()
+                        return
+
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(cancel)
+        timer.start(450)
+        started = time.monotonic()
+        try:
+            with self.assertRaises(Cancelled):
+                wait_for_connection(flow)
+        finally:
+            timer.stop()
+            release.set()
+        self.assertLess(time.monotonic() - started, 3.0)
+        self.assertEqual(seen_titles, ["Connecting to your workspace"])
+        self.assertTrue(seen_threads)
+        self.assertTrue(all(thread != main_thread for thread in seen_threads))
+
+    def test_connection_status_auto_closes_when_ready(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QLabel
+        from desktop.account import Target
+        from desktop.wizard import wait_for_connection
+
+        release = Event()
+        seen = []
+
+        class SlowHTTP:
+            def get(self, path, timeout=None):
+                release.wait(5)
+                return SimpleNamespace(status_code=200, headers={},
+                                       json=lambda: {"status": "ready"})
+
+        flow = SimpleNamespace(http=SlowHTTP(), target=Target(HOST, AUTH, "Codex", 19877))
+
+        def inspect():
+            panel = self.app.activeModalWidget()
+            if panel:
+                seen.append(panel.findChild(QLabel, "title").text())
+                release.set()
+
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(inspect)
+        timer.start(450)
+        try:
+            wait_for_connection(flow)
+        finally:
+            timer.stop()
+            release.set()
+        self.assertEqual(seen, ["Connecting to your workspace"])

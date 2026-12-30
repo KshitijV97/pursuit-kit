@@ -10,10 +10,12 @@ from starlette.testclient import TestClient
 
 from desktop.account import AccountFlow, Target
 from hosted.config import Settings
-from hosted.identity import IdentityError, SupabaseIdentity
-from hosted.store import database
+from hosted.identity import AuthRequestError, IdentityError, SupabaseIdentity
+from hosted.store import Account, Authorization, Grant, database
 from hosted.web import create_app
-from tests.hosted.test_paid_workspace import FACTOR, FakeIdentity, HostedClientMixin, ORIGIN
+from tests.fixtures import PROFILE
+from tests.hosted.test_paid_workspace import FACTOR, FakeIdentity, HostedClientMixin, ORIGIN, OWNER
+from urllib.parse import parse_qs, urlsplit
 
 
 class PublicSignup(HostedClientMixin, unittest.TestCase):
@@ -89,3 +91,226 @@ class PublicSignup(HostedClientMixin, unittest.TestCase):
                 reply = self.rpc(token, "tools/call", {"name": "review_career", "arguments": {}})
                 self.assertIn("services for " + name, reply.text)
                 self.assertNotIn("Beta" if name == "Alpha" else "Alpha", reply.text)
+
+    def fresh_app(self, inline=False):
+        settings = replace(self.settings, inline_connect_login=inline)
+        sessions = database(settings.db_url)
+        identity = FakeIdentity()
+        client = TestClient(create_app(settings, sessions, identity), base_url=ORIGIN,
+                            follow_redirects=False)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return settings, sessions, identity, client
+
+    def authorize_for(self, client, settings, verifier="v" * 48):
+        with patch.object(self, "client", client, create=True), patch.object(self, "settings", settings):
+            client_id, consent = self.authorization(verifier, settings.codex_redirect)
+        return client_id, consent, parse_qs(urlsplit(consent).query)["request"][0]
+
+    def test_inline_connect_login_both_flag_states(self):
+        for inline in (False, True):
+            with self.subTest(inline=inline):
+                settings, sessions, identity, client = self.fresh_app(inline)
+                client_id, consent, handle = self.authorize_for(client, settings)
+                first = client.get(consent)
+                if inline:
+                    self.assertEqual(first.status_code, 200)
+                    self.assertIn("Connect Codex", first.text)
+                    self.assertIn('action="/sign-in"', first.text)
+                    self.assertIn('action="/sign-up"', first.text)
+                    csrf_values = set(re.findall(r'name="csrf" type="hidden" value="([^"]+)"', first.text))
+                    self.assertEqual(len(csrf_values), 1)
+                    self.assertIn(f"/sign-up?connect={handle}", first.text)
+                else:
+                    self.assertEqual(first.status_code, 303)
+                    self.assertIn("/sign-in?connect=", first.headers["location"])
+                    first = client.get(first.headers["location"])
+                    self.assertEqual(first.status_code, 200)
+                    self.assertNotIn('action="/sign-up"', first.text)
+                with patch.object(identity, "sign_in",
+                                  side_effect=AuthRequestError("password_sign_in", 400, "invalid_credentials")):
+                    failed = self.form("/sign-in", {"email": "owner@example.test", "password": "bad"},
+                                       first.text, client)
+                self.assertEqual(failed.status_code, 400)
+                self.assertIn('action="/sign-in"', failed.text)
+                self.assertIn(f"/sign-up?connect={handle}", failed.text)
+                signed = self.form("/sign-in", {"email": "owner@example.test",
+                                                "password": "test-password"}, failed.text, client)
+                self.assertEqual(signed.status_code, 303)
+                self.assertEqual(signed.headers["location"], "/authenticator")
+                verified = self.form("/authenticator", {"factor": FACTOR, "code": "123456"},
+                                     client.get("/authenticator").text, client)
+                self.assertEqual(verified.headers["location"], consent)
+                screen = client.get(consent)
+                self.assertIn("Allow Codex", screen.text)
+                allowed = self.form("/connect/client", {"request": handle, "allow": "yes",
+                                                        "manage": "yes"}, screen.text, client)
+                code = parse_qs(urlsplit(allowed.headers["location"]).query)["code"][0]
+                grant = client.post("/token", data={
+                    "grant_type": "authorization_code", "client_id": client_id, "code": code,
+                    "redirect_uri": settings.codex_redirect, "code_verifier": "v" * 48})
+                self.assertEqual(grant.status_code, 200, grant.text)
+                anon = TestClient(client.app, base_url=ORIGIN)
+                self.addCleanup(anon.close)
+                reply = anon.post("/mcp", headers={
+                    "Authorization": "Bearer " + grant.json()["access_token"],
+                    "Accept": "application/json, text/event-stream",
+                    "MCP-Protocol-Version": "2025-11-25"},
+                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+                self.assertEqual(reply.status_code, 200)
+
+    def test_inline_public_signup_preserves_handle_and_does_not_echo_secrets(self):
+        settings, sessions, identity, client = self.fresh_app(True)
+        client_id, consent, handle = self.authorize_for(client, settings)
+        page = client.get(consent)
+        self.assertIn('action="/sign-up"', page.text)
+        self.assertIn('action="/sign-in"', page.text)
+        waiting = self.form("/sign-up", {"email": "first+new@example.test",
+                                         "password": "test-password"}, page.text, client)
+        self.assertEqual(waiting.status_code, 200)
+        self.assertIn("Confirm your email", waiting.text)
+        self.assertIn(f"/sign-in?connect={handle}", waiting.text)
+        confirmation = client.get("/sign-up/confirmed?code=fresh")
+        self.assertEqual(confirmation.status_code, 303)
+        self.assertEqual(confirmation.headers["location"], "/authenticator")
+        verifier = identity.calls[-1][2]["code_verifier"]
+        authenticator = client.get("/authenticator")
+        verified = self.form("/authenticator", {"factor": FACTOR, "code": "123456"},
+                             authenticator.text, client)
+        self.assertEqual(verified.headers["location"], consent)
+        for private in (verifier, "code=fresh", "owner-password", "fresh"):
+            self.assertNotIn(private, waiting.text + authenticator.text)
+        screen = client.get(consent)
+        self.assertIn("Start your career profile", screen.text)
+        self.assertIn(settings.codex_redirect, screen.text)
+        self.assertIn("Allow Codex", screen.text)
+        result = self.form("/connect/client", {"request": handle, "allow": "yes", "manage": "yes",
+                                               "name": "Alpha Test", "contact": "alpha@example.test",
+                                               "tools": "yes"}, screen.text, client)
+        self.assertEqual(result.status_code, 303)
+        with sessions() as db:
+            profile = db.get(Account, OWNER).profile
+            self.assertEqual(profile["name"], "Alpha Test")
+            self.assertEqual(profile["contact"], "alpha@example.test")
+            self.assertTrue(profile["allowCareerTools"])
+
+    def test_public_email_first_consent_profile_and_no_overwrite(self):
+        settings, sessions, identity, client = self.fresh_app(True)
+        self.login(client=client)
+        _, consent, handle = self.authorize_for(client, settings)
+        screen = client.get(consent)
+        self.assertIn("Start your career profile", screen.text)
+        self.assertIn(settings.codex_redirect, screen.text)
+        denied = self.form("/connect/client", {"request": handle, "name": "Should Not Save",
+                                               "tools": "yes"}, screen.text, client)
+        self.assertIn("error=access_denied", denied.headers["location"])
+        with sessions() as db:
+            self.assertEqual(db.get(Account, OWNER).profile, {})
+            self.assertEqual(db.query(Grant).count(), 0)
+        _, consent2, handle2 = self.authorize_for(client, settings)
+        screen2 = client.get(consent2)
+        allowed = self.form("/connect/client", {"request": handle2, "allow": "yes",
+                                                "name": "No Tools"}, screen2.text, client)
+        self.assertEqual(allowed.status_code, 303)
+        with sessions() as db:
+            profile = db.get(Account, OWNER).profile
+            self.assertEqual(profile["name"], "No Tools")
+            self.assertFalse(profile["allowCareerTools"])
+
+        settings, sessions, identity, client = self.fresh_app(True)
+        self.login(client=client)
+        _, consent, handle = self.authorize_for(client, settings)
+        screen = client.get(consent)
+        self.assertIn("Start your career profile", screen.text)
+        saved = self.form("/profile", {**PROFILE, "tools": "yes"}, client=client)
+        self.assertEqual(saved.status_code, 303)
+        self.assertNotIn("Start your career profile", client.get(consent).text)
+        conflict = self.form("/connect/client", {"request": handle, "allow": "yes", "manage": "yes",
+                                                 "name": "Override", "tools": "yes"}, screen.text, client)
+        self.assertEqual(conflict.status_code, 400)
+        with sessions() as db:
+            self.assertEqual(db.get(Account, OWNER).profile["name"], PROFILE["name"])
+            self.assertEqual(db.query(Grant).count(), 0)
+        resolved = self.form("/connect/client", {"request": handle, "allow": "yes",
+                                                 "manage": "yes"}, screen.text, client)
+        self.assertEqual(resolved.status_code, 303)
+        with sessions() as db:
+            self.assertEqual(db.get(Account, OWNER).profile["name"], PROFILE["name"])
+            self.assertTrue(db.get(Account, OWNER).profile["allowCareerTools"])
+
+    def test_email_link_other_browser_expired_pending_and_replay(self):
+        settings, sessions, identity, client = self.fresh_app(True)
+        client_id, consent, handle = self.authorize_for(client, settings)
+        page = client.get(consent)
+        waiting = self.form("/sign-up", {"email": "first+other@example.test",
+                                         "password": "test-password"}, page.text, client)
+        self.assertEqual(waiting.status_code, 200)
+        other = TestClient(client.app, base_url=ORIGIN, follow_redirects=False)
+        self.addCleanup(other.close)
+        confirmation = other.get("/sign-up/confirmed?code=fresh")
+        self.assertEqual(confirmation.status_code, 303)
+        self.assertEqual(confirmation.headers["location"], "/sign-in")
+        self.assertIn(f"/sign-in?connect={handle}", waiting.text)
+        login_page = client.get(f"/sign-in?connect={handle}")
+        self.assertEqual(login_page.status_code, 200)
+        signed = self.form("/sign-in", {"email": "first+other@example.test",
+                                        "password": "test-password"}, login_page.text, client)
+        self.assertEqual(signed.status_code, 303)
+        with sessions.begin() as db:
+            db.query(Authorization).update({"expires": 0})
+        expired = self.form("/authenticator", {"factor": FACTOR, "code": "123456"},
+                            client.get("/authenticator").text, client)
+        self.assertEqual(expired.status_code, 200)
+        self.assertIn("Connection expired", expired.text)
+        self.assertIn("fresh authorization", expired.text)
+        self.assertIn("Open your workspace", expired.text)
+        self.assertNotIn("location", expired.headers)
+        self.assertNotIn("code=fresh", expired.text)
+
+        client_id, fresh, handle = self.authorize_for(client, settings, "x" * 48)
+        screen = client.get(fresh)
+        self.assertIn("Allow Codex", screen.text)
+        allowed = self.form("/connect/client", {"request": handle, "allow": "yes"}, screen.text, client)
+        code = parse_qs(urlsplit(allowed.headers["location"]).query)["code"][0]
+        exchange = {"grant_type": "authorization_code", "client_id": client_id, "code": code,
+                    "redirect_uri": settings.codex_redirect, "code_verifier": "x" * 48}
+        mismatch = client.post("/token", data={**exchange, "code_verifier": "z" * 48})
+        self.assertEqual(mismatch.status_code, 400)
+        grant = client.post("/token", data=exchange)
+        self.assertEqual(grant.status_code, 200, grant.text)
+        self.assertEqual(client.post("/token", data=exchange).status_code, 400)
+        self.assertEqual(client.get("/profile").status_code, 200)
+
+    def test_abandoned_flow_keeps_only_the_latest_handle(self):
+        settings, sessions, identity, client = self.fresh_app(True)
+        _, first_consent, first_handle = self.authorize_for(client, settings, "a" * 48)
+        self.assertEqual(client.get(first_consent).status_code, 200)
+        _, second_consent, second_handle = self.authorize_for(client, settings, "b" * 48)
+        page = client.get(second_consent)
+        self.assertNotIn(first_handle, page.text)
+        signed = self.form("/sign-in", {"email": "owner@example.test", "password": "test-password"},
+                           page.text, client)
+        self.assertEqual(signed.status_code, 303)
+        verified = self.form("/authenticator", {"factor": FACTOR, "code": "123456"},
+                             client.get("/authenticator").text, client)
+        self.assertEqual(verified.headers["location"], second_consent)
+
+    def test_public_signup_desktop_flow_inline_flag(self):
+        host = "https://workspace.example.test"
+        settings = replace(self.settings, origin=host, inline_connect_login=True)
+        sessions = database(settings.db_url)
+        identity = FakeIdentity()
+        client = TestClient(create_app(settings, sessions, identity), base_url=host,
+                            follow_redirects=False)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        flow = AccountFlow(client, Target(host, settings.supabase_url, "Codex", 19877))
+        flow.signup("desktop+inline@example.test", "test-password")
+        self.assertEqual(client.get("/sign-up/confirmed?code=fresh").headers["location"], "/sign-in")
+        flow.sign_in("desktop+inline@example.test", "test-password")
+        flow.verify(flow.factors(), FACTOR, "123456")
+        profile = flow.form("/profile")
+        flow.save_profile(profile, dict(name="Desktop", contact="", linkedin="", github="", portfolio="",
+                                        career="# Work experience\n## Engineer\n- Built Python services."), True)
+        grant = flow.connect()
+        self.assertTrue(grant["access"].startswith("manage."))

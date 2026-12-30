@@ -52,6 +52,7 @@ class Settings:
     db_max_overflow: int = 2
     db_pool_timeout: float = 30.0
     db_connect_timeout: int = 0
+    inline_connect_login: bool = False
 
     def __post_init__(self):
         if self.schema_mode not in ("auto", "verify"):
@@ -184,7 +185,8 @@ class Settings:
                        db_pool_size=pool_setting("DB_POOL_SIZE", 3, r"[0-9]{1,2}"),
                        db_max_overflow=pool_setting("DB_MAX_OVERFLOW", 2, r"[0-9]{1,2}"),
                        db_pool_timeout=pool_setting("DB_POOL_TIMEOUT", 30.0, r"[0-9]{1,3}(?:\.[0-9]{1,2})?"),
-                       db_connect_timeout=pool_setting("DB_CONNECT_TIMEOUT", 0, r"[0-9]{1,2}"))
+                       db_connect_timeout=pool_setting("DB_CONNECT_TIMEOUT", 0, r"[0-9]{1,2}"),
+                       inline_connect_login=environ.get("INLINE_CONNECT_LOGIN") == "true")
         validate_origin(settings.origin, "PUBLIC_URL")
         if settings.origin.startswith("https:") and not settings.db_url.startswith(("postgresql://", "postgresql+psycopg://")):
             raise RuntimeError("Public deployments require persistent Postgres storage.")

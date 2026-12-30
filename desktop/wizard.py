@@ -1,9 +1,10 @@
 """Separate native process. Never use the model's terminal for private input."""
+from threading import Event, Thread
 from urllib.parse import quote
 
 import httpx
 import qrcode
-from PySide6.QtCore import Qt, QTimer, QEasingCurve, QPropertyAnimation
+from PySide6.QtCore import Qt, QTimer, QEasingCurve, QEventLoop, QPropertyAnimation
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QLabel, QLineEdit,
@@ -11,7 +12,8 @@ from PySide6.QtWidgets import (
 )
 
 from chat_tools import CAREER_ACCESS_HELP
-from desktop.account import AccountFlow, CredentialsRejected, SetupError
+from desktop.account import (AccountFlow, CredentialsRejected, INITIAL_CONNECT_BUDGET,
+                             SetupError, wait_until_ready)
 from desktop.vault import Vault
 from hosted.passwords import MAX_LENGTH, MIN_LENGTH, password_error
 
@@ -196,6 +198,85 @@ class CredentialsPanel(Panel):
                     raise Cancelled from None
 
 
+class ConnectionPanel(Panel):
+    """Cancellable status while a cold workspace answers the readiness probe."""
+
+    def __init__(self, target, worker, result, cancelled):
+        super().__init__(target, "Connecting to your workspace",
+                         "Waiting for the server to wake up. The first start can take a moment. "
+                         "Cancel to stop waiting and try again.")
+        self.worker = worker
+        self.result = result
+        self.cancelled = cancelled
+        self.note("Starting your workspace. You can cancel and try again.")
+        self.timer = QTimer(self)
+        self.timer.setInterval(40)
+        self.timer.timeout.connect(self.poll)
+
+    def poll(self):
+        if "state" in self.result:
+            self.accept()
+
+    def run(self):
+        buttons = QDialogButtonBox()
+        cancel = buttons.addButton(QDialogButtonBox.StandardButton.Cancel)
+        cancel.setText("Cancel")
+        buttons.rejected.connect(self.reject)
+        self.layout_box.addWidget(buttons)
+        self.resize(520, 240)
+        self.timer.start()
+        accepted = self.exec()
+        self.timer.stop()
+        if not accepted:
+            self.cancelled.set()
+            raise Cancelled
+        return self.result.get("state", "timeout")
+
+
+def wait_for_connection(flow):
+    result = {}
+    cancelled = Event()
+
+    def work():
+        try:
+            result["state"] = wait_until_ready(flow.http, cancelled, budget=INITIAL_CONNECT_BUDGET)
+        except Exception:
+            result["state"] = "unknown"
+
+    worker = Thread(target=work, name="pursuit-connection", daemon=True)
+    worker.start()
+    loop = QEventLoop()
+    poll = QTimer()
+    poll.setInterval(25)
+    reveal_done = [False]
+
+    def check():
+        if not worker.is_alive():
+            loop.quit()
+
+    def reveal():
+        reveal_done[0] = True
+        loop.quit()
+
+    poll.timeout.connect(check)
+    reveal_timer = QTimer()
+    reveal_timer.setSingleShot(True)
+    reveal_timer.timeout.connect(reveal)
+    poll.start()
+    reveal_timer.start(200)
+    loop.exec()
+    poll.stop()
+    reveal_timer.stop()
+    if not worker.is_alive():
+        state = result.get("state", "unknown")
+    else:
+        state = ConnectionPanel(flow.target, worker, result, cancelled).run()
+    if state == "cancelled":
+        raise Cancelled
+    if state == "timeout":
+        raise SetupError(f"The workspace did not respond within {int(INITIAL_CONNECT_BUDGET)} seconds. Try again.")
+
+
 def verify_mail(flow, recovery=False):
     panel = Panel(flow.target, "Verify your inbox",
                   "Copy the original link address from the latest email without opening it. "
@@ -269,6 +350,7 @@ def profile(flow):
 
 
 def run_steps(flow, vault):
+    wait_for_connection(flow)
     target = flow.target
     panel = Panel(target, "Connect your workspace",
                   "Choose how to continue. Your credentials stay outside chat.")

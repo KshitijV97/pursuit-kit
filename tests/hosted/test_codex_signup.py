@@ -1,5 +1,6 @@
 """Hosted OAuth signup with a synthetic identity provider and the Codex callback."""
 import base64
+from dataclasses import replace
 from hashlib import sha256
 import re
 from unittest import TestCase
@@ -172,7 +173,71 @@ class CodexSignup(HostedClientMixin, TestCase):
             db.query(Authorization).update({"expires": 0})
         response = self.form("/authenticator", {"factor": FACTOR, "code": "123456"})
         self.assertIn("Connection expired", response.text)
+        self.assertIn("fresh authorization", response.text)
+        self.assertIn("Open your workspace", response.text)
         self.assertNotIn("location", response.headers)
         self.assertEqual(self.client.get(self.consent).status_code, 400)
         _, fresh = self.authorization(self.verifier, self.settings.codex_redirect)
         self.assertIn("Allow Codex", self.client.get(fresh).text)
+
+    def test_inline_connect_login_both_flag_states_and_refresh_rotation(self):
+        for inline in (False, True):
+            with self.subTest(inline=inline):
+                settings = replace(self.settings, inline_connect_login=inline)
+                sessions = database(settings.db_url)
+                with sessions.begin() as db:
+                    db.execute(text("ATTACH DATABASE ':memory:' AS pursuit_private"))
+                    db.execute(text("CREATE TABLE pursuit_private.pk_registration(slot integer, owner_id text)"))
+                    db.execute(text("INSERT INTO pursuit_private.pk_registration VALUES (1, :id)"),
+                               {"id": OWNER})
+                identity = FakeIdentity()
+                with TestClient(create_app(settings, sessions, identity), base_url=ORIGIN,
+                                follow_redirects=False) as client:
+                    with patch.object(self, "client", client, create=True), \
+                            patch.object(self, "settings", settings):
+                        client_id, consent = self.authorization("v" * 48, settings.codex_redirect)
+                        handle = parse_qs(urlsplit(consent).query)["request"][0]
+                        first = client.get(consent)
+                        if inline:
+                            self.assertEqual(first.status_code, 200)
+                            self.assertIn("Connect Codex", first.text)
+                            self.assertIn('action="/sign-in"', first.text)
+                            self.assertNotIn('action="/sign-up"', first.text)
+                            self.assertIn(f"/sign-up?connect={handle}", first.text)
+                        else:
+                            self.assertEqual(first.status_code, 303)
+                            self.assertIn("/sign-in?connect=", first.headers["location"])
+                            first = client.get(first.headers["location"])
+                            self.assertEqual(first.status_code, 200)
+                        signed = self.form("/sign-in", {"email": settings.owner_email,
+                                                        "password": "test-password"}, first.text, client)
+                        self.assertEqual(signed.headers["location"], "/authenticator")
+                        verified = self.form("/authenticator", {"factor": FACTOR, "code": "123456"},
+                                             client.get("/authenticator").text, client)
+                        self.assertEqual(verified.headers["location"], consent)
+                        page = client.get(consent)
+                        self.assertIn("Allow Codex", page.text)
+                        self.assertNotIn("Start your career profile", page.text)
+                        allowed = self.form("/connect/client", {"request": handle, "allow": "yes",
+                                                                "manage": "yes"}, page.text, client)
+                        code = parse_qs(urlsplit(allowed.headers["location"]).query)["code"][0]
+                        exchange = {"grant_type": "authorization_code", "client_id": client_id,
+                                    "code": code, "redirect_uri": settings.codex_redirect,
+                                    "code_verifier": "v" * 48}
+                        grant = client.post("/token", data=exchange).json()
+                        self.assertEqual(client.post("/token", data=exchange).status_code, 400)
+                        refresh = {"grant_type": "refresh_token", "client_id": client_id,
+                                   "refresh_token": grant["refresh_token"]}
+                        rotated = client.post("/token", data=refresh)
+                        self.assertEqual(rotated.status_code, 200)
+                        self.assertEqual(set(rotated.json()["scope"].split()),
+                                         {"resume", "offline_access"})
+                        self.assertEqual(client.post("/token", data=refresh).status_code, 400)
+                        anon = TestClient(client.app, base_url=ORIGIN)
+                        self.addCleanup(anon.close)
+                        reply = anon.post("/mcp", headers={
+                            "Authorization": "Bearer " + rotated.json()["access_token"],
+                            "Accept": "application/json, text/event-stream",
+                            "MCP-Protocol-Version": "2025-11-25"},
+                            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+                        self.assertEqual(reply.status_code, 200)

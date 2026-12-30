@@ -4,8 +4,11 @@ from contextlib import nullcontext
 import json
 from pathlib import Path
 import sys
+from threading import Event, Timer
+import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 
@@ -15,7 +18,8 @@ from mcp.client.stdio import stdio_client
 from sqlalchemy import text
 from starlette.testclient import TestClient
 
-from desktop.account import AccountFlow, CredentialsRejected, SetupError, Target
+from desktop.account import (AccountFlow, CredentialsRejected, INITIAL_CONNECT_BUDGET,
+                             SetupError, Target, wait_until_ready)
 from desktop.bridge import Bridge
 from desktop.vault import Vault
 from hosted.identity import SupabaseIdentity
@@ -226,3 +230,66 @@ class StdioHarness(unittest.IsolatedAsyncioTestCase):
             bridge.start()
             launch.assert_called_once()
             self.assertNotIn("password", str(launch.call_args))
+
+
+class ConnectionWait(unittest.TestCase):
+    @staticmethod
+    def response(status, data=None, headers=None):
+        return SimpleNamespace(status_code=status, headers=headers or {},
+                               json=lambda: data)
+
+    def test_readiness_uses_one_total_budget_and_cancellable_wait(self):
+        self.assertEqual(INITIAL_CONNECT_BUDGET, 90.0)
+        calls = []
+
+        class FakeHTTP:
+            def get(self, path, timeout=None):
+                calls.append((path, timeout))
+                if len(calls) == 1:
+                    return ConnectionWait.response(503, {"status": "unavailable"},
+                                                   {"retry-after": "0.02"})
+                return ConnectionWait.response(200, {"status": "ready"})
+
+        started = time.monotonic()
+        self.assertEqual(wait_until_ready(FakeHTTP(), Event(), budget=0.5), "ready")
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertEqual([path for path, _ in calls], ["/readyz", "/readyz"])
+        self.assertTrue(all(0 < timeout <= 0.5 for _, timeout in calls))
+
+        interval_calls = []
+
+        class TimeoutHTTP:
+            def get(self, path, timeout=None):
+                interval_calls.append(timeout)
+                return ConnectionWait.response(503, {"status": "unavailable"},
+                                               {"retry-after": "0.02"})
+
+        started = time.monotonic()
+        self.assertEqual(wait_until_ready(TimeoutHTTP(), Event(), budget=0.08), "timeout")
+        elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 0.5)
+        self.assertGreaterEqual(len(interval_calls), 2)
+
+        cancelled = Event()
+        Timer(0.05, cancelled.set).start()
+        started = time.monotonic()
+        class Slow:
+            def get(self, path, timeout=None):
+                return ConnectionWait.response(503, {"status": "unavailable"},
+                                               {"retry-after": "10"})
+        self.assertEqual(wait_until_ready(Slow(), cancelled, budget=5), "cancelled")
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertEqual(wait_until_ready(Slow(), Event(), budget=0.02), "timeout")
+
+    def test_old_server_without_readyz_does_not_block_login(self):
+        class Old:
+            def get(self, path, timeout=None):
+                return SimpleNamespace(status_code=404, headers={}, json=lambda: {})
+        self.assertEqual(wait_until_ready(Old(), Event(), budget=1), "unknown")
+
+    def test_vault_service_binds_origin_and_client(self):
+        from desktop.vault import Vault
+        with patch("keyring.backends.macOS.Keyring", return_value=Mock()):
+            vault = Vault(Target(HOST, AUTH, "Claude Code", 19878))
+        self.assertEqual(vault.service, "Pursuit Kit harness " + HOST)
+        self.assertEqual(vault.client, "Claude Code")

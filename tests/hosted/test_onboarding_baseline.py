@@ -90,7 +90,7 @@ class PublicEmailBaseline(BaselineMixin, unittest.TestCase):
         page = self.client.get(consent)
         self.assertEqual(page.status_code, 200)
         self.assertIn("Allow Codex", page.text)
-        self.assertNotIn("Start your career profile", page.text)
+        self.assertIn("Start your career profile", page.text)
         handle = parse_qs(urlsplit(consent).query)["request"][0]
         denied = self.client.post("/connect/client", data={"csrf": csrf(page.text), "request": handle})
         self.assertEqual(denied.status_code, 303)
