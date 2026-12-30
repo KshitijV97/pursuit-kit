@@ -2,6 +2,7 @@
 services:
   - type: web
     name: pursuit-kit-public
+    branch: main
     runtime: python
     plan: free
     buildCommand: python -m pip install -r requirements-hosted.txt

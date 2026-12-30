@@ -1,26 +1,26 @@
 # Pursuit Kit
 
-[Claude Code and OpenCode handoff, release checks and roadmap](docs/handoff.md)
+**Tailor your resume to a job posting using your own experience.**
 
-Pursuit Kit turns your career notes and a job description into a tailored software engineering or AI platform engineering resume. Review each bullet beside its source, then export the same approved resume as a PDF or editable Word document.
+Find relevant experience, spot gaps and trace each drafted bullet back to your notes.
 
-[Documentation index](docs/README.md) · [User guide](docs/user-guide.md) · [System diagrams](docs/system.md) · [Interface reference](docs/reference.md) · [Authentication backlog](docs/roadmap.md)
+[Try it locally](#clone-and-start) · [Connect Codex, Claude Code or OpenCode](docs/ai-clients.md) · [User guide](docs/user-guide.md)
 
-## Use your own AI chat
+[Connect to the public workspace](https://pursuit-kit-public.onrender.com/connect) with Google to use Pursuit Kit from Codex, Claude Code, OpenCode, Antigravity or a supported web chat. No local installation is needed. See the [setup and plugin guide](docs/public-google.md) for details.
 
-**Public Google signup** · On an open deployment, visit `https://YOUR-HOST/connect` for client setup. Connect through Codex, Antigravity, OpenCode, Claude Code or an eligible web chat. Sign in with Google to create a free workspace. [Client instructions, plugin packages and deployment](docs/public-google.md).
+## From job posting to resume
 
-**Private deployment**
-
-**Codex** · [Connect with built-in OAuth](docs/ai-clients.md#hosted-codex). Invited users can create an account, confirm their email and verify MFA during the first connection.
-
-**Mac users** · [Sign up, verify MFA and connect from Codex or Claude Code without a browser](docs/desktop-onboarding.md).
-
-[Connect Codex, Claude Code and OpenCode locally or directly to the shared hosted workspace, or configure web chat clients](docs/ai-clients.md). Ask your chat to compare sources and write the resume. Pursuit Kit validates and saves the draft without using the website's AI key. The local OpenCode connection can start the app for you. Web clients require a separate HTTPS deployment and an eligible account.
+| Step | What you do |
+| --- | --- |
+| **Build your profile** | Save your notes and compare them with past resumes or LinkedIn excerpts. |
+| **Match a job** | Paste a posting, add a public link or upload a file to see how your experience matches. |
+| **Draft** | Choose what to emphasize, then draft with a connected AI client or [OpenCode Go](https://opencode.ai/docs/console/go/) in the browser. |
+| **Review** | Compare each bullet with its source. Edit or remove unsupported claims before approval. |
+| **Export** | Save a PDF or editable Word document. Reuse approved wording from **History**. |
 
 ## Clone and start
 
-You need Git, **Python 3.10 or newer**, and a browser. The app runs on your computer. For generation from the website, connect OpenCode Go. To draft with an AI client you already use, see [Draft from an AI client](docs/ai-clients.md).
+**No account or API key is needed for local matching.** You’ll need Git, Python 3.10+ and a browser.
 
 ```sh
 git clone https://github.com/KshitijV97/pursuit-kit.git
@@ -30,79 +30,75 @@ python3 -m venv .venv
 .venv/bin/python app.py
 ```
 
-On Windows, create the environment with `py -3 -m venv .venv`, then use `.venv\Scripts\python.exe` for the last two commands. The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). If the browser doesn't open, visit that address manually. If the port is taken, append `--port 8766` to the app command. Press **Ctrl+C** in the terminal to stop the app.
+Open [Pursuit Kit](http://127.0.0.1:8765) if the browser doesn’t launch. Press **Ctrl+C** to stop the server.
 
-For the separate hosted implementation, see the [paid pilot setup](docs/run-hosted-pilot.md).
+<details>
+<summary>Windows, port conflicts and PDF imports</summary>
 
-## Bring your career sources together
+- On Windows, run `py -3 -m venv .venv` and use `.venv\Scripts\python.exe` for the last two commands.
+- If port 8765 is busy, add `--port 8766` to the last command.
+- To import text-based PDFs, install Poppler and make sure `pdftotext` is on your PATH.
 
-In **Career profile**, save your contact details and original notes. Use **Edit career facts** to search by keyword, change a heading or correct one fact without rewriting Markdown. Open **Saved decisions** to undo a correction.
-
-1. Select **Add a source**. Choose Resume, LinkedIn or Note. Give it a recognizable label and select the matching role or project. Choose **New role or project** if needed.
-2. Paste one role's excerpts, one fact per line. The local app also extracts documents and can load a saved reference. Trim the text to the selected role before comparing. Put a conflicting role title or date range in **Role and dates from this source**. LinkedIn uses a manual snapshot.
-3. Select **Compare sources**. Matching sentences with different numbers are grouped. For a differently worded claim, paste it alone and choose the original note to compare. The comparison uses rules and makes no AI requests. Check for differences it missed.
-4. Choose a version, write a correction or skip the claim. New claims need confirmation. An unresolved heading holds back that entire role. Open **Preview notes used for drafting** to see the combined evidence.
-5. To refresh a source, import the same source type and label for that role with its complete updated excerpts. A changed set of values reopens the affected question. Review changes before approving an older draft.
-
-Your local review data lives in the private `.pursuit-kit/career-review.json` file. Hosted reviews live in your account. The two workspaces are separate. [Connected app permissions and tools](docs/ai-clients.md#career-review-tools)
-
-## Make your first resume
-
-1. **Connect your model.** In [OpenCode Console](https://opencode.ai/auth), create a personal API key under **Account → Personal API keys** in the workspace that has Go. If you choose restricted permissions, enable **Models → Request**. In Pursuit Kit, open **Settings** in the top bar, paste the key, and click **Save settings**. **Test Go key** checks access to the usage endpoint. Generating a draft also requires permission to request the selected model. [OpenCode key instructions](https://opencode.ai/docs/console/api/#personal-api-keys)
-2. **Save your career profile.** Open **Career profile** in the navbar. Add your name, contact line, links, work experience, projects, and education. Use a heading for each role or project and one fact per bullet. Use the career library above to confirm additional evidence.
-3. **Start a draft.** On the main page, paste a job description, enter a public HTTPS posting, or upload a file. TXT, Markdown, CSV, DOCX, and text-based PDFs work. PDF imports need Poppler's `pdftotext` on your PATH (`brew install poppler` on macOS). If a posting requires sign-in or a PDF is scanned, paste the text.
-4. **Match the role and review the draft.** Click **Match requirements** to see direct evidence, related experience and gaps before using OpenCode Go. Open any requirement to add a comment, prioritize it, or leave it out. Click **Generate with feedback** or **Generate draft** when ready. An existing draft offers **Apply feedback and regenerate**, which saves a new version in History. Compare each bullet with its source and click **Approve resume** when it reads accurately. Open **Print / Save PDF** and choose **Save as PDF** in the browser. The preview fits up to two US Letter pages.
-5. **Find it again.** **Resume history** on the main page holds your drafts. Approved resumes have **Print / Save PDF** and **Download Word (.docx)** links.
-
-## Reuse wording for the next job
-
-- **Use an approved resume.** Click **Reuse for new job** beside an approved resume in History. You can also choose **Recommend an approved resume for this job** in the new resume form. Enter the new job description and generate a draft.
-- **Use your own safe list.** Under **Reference resumes**, paste or upload a resume and select **Add this resume to my safe list**. Repeat for other resumes, or mark existing references with **Add to safe list**. Tick **Use my safe list** when drafting. You can use it alongside a History resume.
-- **Confirm the evidence.** Beside a safe-list resume, choose **Confirm evidence**. The app joins wrapped PDF lines into bullets. Pick a bullet, edit its wording if needed, and choose the career note that supports what you did and the result. A confirmation applies to that wording and note. If the note changes, confirm it again.
-- **Check what carried over.** Review shows the origin and current note for each reused bullet. The app can reuse an exact, unique evidence match without confirmation. When a new proposal fails a check, verified bullets remain saved. Discard the flagged proposals or correct the facts and generate again before approving.
-
-## Edit and approve a resume
-
-1. Open a draft from **History** or generate a new one. Use **Edit** next to a bullet to change its wording or choose the note that supports it. Expand **Related job requirements** to see what that bullet helps address.
-2. Shorten the sentence yourself or choose **Suggest shorter wording**. This optional request sends only the bullet and its selected note to OpenCode Go. Review the suggestion before clicking **Save bullet**.
-3. Use **Restore original** to undo a wording edit. **Remove** takes a bullet out of the draft, and **Restore** adds it back in its original position. Use **Fix proposal** to correct and recheck a flagged bullet individually.
-4. Click **Approve resume**, then **Open printable resume** to save the reviewed version as a PDF. To edit an approved resume, choose **Create editable copy**. Both versions stay in History.
-
-### What counts as marketable wording
-
-Pursuit Kit leads with relevant work and uses language an engineering hiring manager can understand. A strong bullet names what you did, what system or problem you worked on, and a result when the notes support it. The job description informs which facts to highlight. Keep genuine technical keywords, and use ownership verbs and numbers only when the career note supports them. For example, “Tuned SQL queries and added covering indexes to reduce I/O” tells the reader more than “Responsible for cutting-edge database optimization.”
-
-Degrees, dates, coursework, and skills come directly from the applicable profile notes. Google Cloud work can demonstrate cloud skills that transfer to an Azure role. The draft describes the platform and work you actually used.
-
-The generator aims for two pages when it has enough relevant evidence and keeps sparse resumes to one page. It favors up to four reasonably sized bullets per role, project, or hackathon. In the PDF, a project's title links to its website when available, and repository URLs appear as visible text beside the project.
+</details>
 
 ## Career notes example
 
+In a new **Career profile**, enter a name, paste these fictional notes and select **Save profile**.
+
 ```markdown
 # Work experience
-## Software Engineer — Example Co, Sep 2022 – Jul 2025
-- Built a release dashboard that tracks failed deployments across three services.
+## Store Supervisor — Example Market, 2022–2025
+- Prepared weekly staff schedules for 18 employees.
 
 # Projects
-## Forecast Lab
-- Built a daily electricity-demand forecasting app with Python and FastAPI.
-- Resume title: Electricity Demand Forecasting App
-- GitHub: https://github.com/example/forecast-lab
-- Website: https://example.com/forecast-lab
+## New hire training
+- Created a checklist for opening and closing the store.
 
 # Education
-## Bachelor of Engineering — Example University
-- Completed coursework in distributed systems.
+## Example College
+- Completed a certificate in retail management.
 ```
 
-Use real dates in work headings so Experience sorts newest first. Under each project, `Resume title:` controls the plain-English heading. GitHub and website links are embedded automatically wherever they are saved for an included project.
+In **New resume**, paste this posting and select **Match requirements**.
+
+> Experience preparing weekly staff schedules is required. Experience managing vendor contracts is preferred.
+
+| Requirement | What you’ll see |
+| --- | --- |
+| Staff scheduling | **Related evidence** links to the note about 18 employees. |
+| Vendor contracts | **No evidence found**. Add a specific example only if you’ve done this work. |
+
+**Applying outside engineering?** Choose **Use job description** under **Role focus**. Check for missed skills and technical jargon because matching and browser drafting currently favor engineering roles.
 
 ## How it works
 
-See the [resume generation diagrams](docs/architecture.md) for how the app combines your notes with a job description, checks the draft, and produces a printable resume.
+- **Matching** runs locally without an AI request.
+- **Browser drafting** uses an OpenCode Go key saved in **Settings**. The posting, selected notes and comments go to the provider. Separate contact fields stay local.
+- **Connected clients** use their own model to draft from the evidence you share.
 
-Your notes, saved drafts, reference resumes, and key live in the Git-ignored `.pursuit-kit/` folder. Back up that folder privately if you want to move to another computer. Drafting sends the job description and eligible career notes to OpenCode Go. The app keeps the separate contact fields local and sends only style statistics from an optional reference resume. The review step matters because citation and number checks cannot prove that every paraphrase is accurate.
+<details>
+<summary>Architecture, storage and developer tools</summary>
 
-The evidence workflow was inspired by [Claude Resume Kit](https://github.com/ARPeeketi/claude-resume-kit). See the [MVP verification guide](docs/testing.md) for acceptance criteria, local tests, and GitHub status reporting.
+```mermaid
+flowchart TD
+    A[Career notes] --> C[Local matching]
+    B[Job posting] --> C
+    C --> D[AI client or OpenCode Go]
+    D --> E[Evidence checks]
+    E --> F[Your review and approval]
+    F --> G[PDF or Word]
+```
 
-[Apache 2.0 license](LICENSE)
+- **Local app** — [Python server](app.py), [browser interface](static/) and [rule-based matching](job_match.py).
+- **Storage** — Keep `.pursuit-kit/` private. It contains your profile, drafts, references and saved key. The [hosted workspace](docs/system.md) uses a separate PostgreSQL database with no automatic sync.
+- **AI clients** — The [MCP adapter](local_mcp.py) lets connected clients retrieve evidence and submit drafts for validation.
+
+Run unit tests with `.venv/bin/python -m unittest discover -s tests/unit`.
+
+[Testing](docs/testing.md) · [Architecture](docs/architecture.md) · [API reference](docs/reference.md) · [Deployment](docs/run-hosted-pilot.md) · [All documentation](docs/README.md)
+
+</details>
+
+---
+
+The evidence workflow was inspired by [Claude Resume Kit](https://github.com/ARPeeketi/claude-resume-kit) · [Apache 2.0 license](LICENSE)
