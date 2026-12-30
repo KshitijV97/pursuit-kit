@@ -10,7 +10,7 @@ Last reviewed: December 30, 2026.
 | --- | --- | --- |
 | **Local resumes** | Match, draft, edit, reuse, approve and export | [Measure quality and check exported text](plans/resume-quality-roadmap.md) |
 | **Resumes in chat** | Import, compare, draft, edit, approve and download on a hosted workspace | [Undo and change previews in chat, LinkedIn sync](plans/chat-first-workflow.md) |
-| **Accounts** | Public Google signup, private signup with an authenticator, Mac onboarding | [Smoother signup in more clients](#easier-signup) |
+| **Accounts** | Public Google signup, private signup with an authenticator, Mac onboarding, ready-to-check Pages guide build | [Smoother signup in more clients](#easier-signup), staged [Cloud Run migration](plans/cloud-run-migration.md) |
 | **Payments** | Stripe test mode | [Real billing](plans/hosted-billing.md), if there is demand |
 | **Directories** | Plugin packages for three coding clients | [Directory listings](#next-steps) |
 
@@ -38,7 +38,7 @@ Any new client support should:
 
 | Plan | Status |
 | --- | --- |
-| [Cloudflare Pages and Cloud Run migration](plans/cloud-run-migration.md) | Proposed. Includes a Render fallback, release checks and coding-agent prompts. |
+| [Cloudflare Pages and Cloud Run migration](plans/cloud-run-migration.md) | Local M0–M5 implemented and dry-run verified; staging and production operator gates (M6–M7) pending. See [release scripts](../deploy/cloud-run/README.md). |
 | [Chat-first workflow](plans/chat-first-workflow.md) | Mostly built |
 | [Resume quality](plans/resume-quality-roadmap.md) | Features built, measurement still to do |
 | [Hosted billing](plans/hosted-billing.md) | Test mode built, launch undecided |

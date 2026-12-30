@@ -1,0 +1,181 @@
+# Cloud Run release scripts
+
+Operator tools for the migration described in
+[the Cloud Run plan](../../docs/plans/cloud-run-migration.md). The live service
+remains on Render until the M6 and M7 runbooks are approved and completed.
+
+## Safety rules
+
+- Every script requires one explicit `--environment` label.
+- Without `--apply`, every script is a **dry run**. Dry runs print only
+  nonsecret resource names, reviewed references and intended commands. They do
+  not call `gcloud`, Docker, the network or any cloud API.
+- `--apply` requires the reviewed target (`--project`, `--region`,
+  `--service`, `--mode`, `--sha`, `--expected-origin`) and complete tool inputs.
+  Git SHA mismatches, origin mismatches, mode mismatches, mutable image tags and
+  unpinned secret versions fail closed before any command runs.
+- Never put secret values in arguments, environment YAML, shell history or Git.
+  Only pinned Secret Manager references such as `pursuit-email-db:3` appear in
+  commands.
+- Ordinary unit tests and pull requests never run `--apply` and need no cloud
+  access. Keep cold-start measurement and live checks outside blocking tests.
+
+## Files
+
+| Script | Purpose |
+| --- | --- |
+| `preflight.py` | Validate local inputs, Dockerfile pin, `.dockerignore`, environment file and tool availability |
+| `build.py` | Build the `linux/amd64` image locally from the allowlisted context and record its digest |
+| `bootstrap.py` | Plan/run the one-time isolated `python -m hosted.bootstrap` Cloud Run job |
+| `release.py` | Plan/run the serverless service deploy with pinned secrets and nonsecret env YAML |
+| `smoke.py` | External HTTPS smoke checks for health, readiness, discovery, MCP challenge and optional CORS/bearer checks |
+| `rollback.py` | Same-origin traffic rollback to a known-good revision |
+| `m6-email-pilot.md` | Isolated email pilot runbook |
+| `m7-google-cutover.md` | Existing Google workspace cutover and rollback runbook |
+
+## Non-secret environment file
+
+Create a reviewed YAML file outside Git for each service. Only these keys are
+accepted:
+
+```yaml
+PUBLIC_URL: https://YOUR-EMAIL-SERVICE.run.app
+SUPABASE_URL: https://YOUR-PROJECT.supabase.co
+GUIDE_ORIGIN: https://YOUR-GUIDE.pages.dev
+SCHEMA_MODE: verify
+PURSUIT_PUBLIC_SIGNUP: "true"
+INLINE_CONNECT_LOGIN: "true"
+PUBLIC_SUPPORT_EMAIL: support@example.test
+```
+
+Use exactly one mode flag: `PURSUIT_PUBLIC_SIGNUP: "true"` for an email
+service or `PURSUIT_PUBLIC_GOOGLE: "true"` for a Google service. `PUBLIC_URL`
+must equal `--expected-origin`, and `SCHEMA_MODE` must be `verify`. Secret keys
+(`DATABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `HOSTED_COOKIE_KEY`, service-role
+keys, Stripe, owner and provider keys) are rejected here and belong only in
+Secret Manager.
+
+## Identity and secret separation
+
+- **Bootstrap identity:** DDL provisioner only. Use it once with
+  `bootstrap.py`; grant DDL to no runtime identity.
+- **Runtime identity:** least-privilege Cloud Run service account with secret
+  access only for this service's three pinned Secret Manager references and a
+  database role that has no `CREATE` privilege.
+- **Build identity/path:** local `--platform linux/amd64` build is preferred to
+  avoid Cloud Build charges. Push the reviewed digest to Artifact Registry under
+  the chosen retention policy. Use workload identity federation for future CI
+  releases; never commit service-account JSON.
+- **Secret versions:** pin numeric versions for `DATABASE_URL`,
+  `SUPABASE_PUBLISHABLE_KEY` and `HOSTED_COOKIE_KEY`. Keep the same cookie key
+  across revisions of one deployment. Record the version numbers in the release
+  record.
+
+## Starting settings
+
+| Setting | Value |
+| --- | --- |
+| Process | One Uvicorn worker on `0.0.0.0:$PORT`, request-based billing, CPU throttled while idle |
+| Resources | 1 vCPU, 512 MiB, concurrency 4, request timeout 120s |
+| Autoscaling | Minimum 0, maximum 2 per service; include revision overlap in the DB budget |
+| Database | Runtime pool 2 + overflow 1, pool wait 3s, connect timeout 5s. Two instances × 3 = 6 connections per revision; two overlapping revisions = 12 before headroom |
+| Region | Chosen near Supabase after checking latency, free allowance, tax and data residency |
+| Public access | Unauthenticated transport on the web service only; app auth protects routes and MCP. No IAM login page in front of OAuth |
+
+## Dry-run examples
+
+```sh
+SHA="$(git rev-parse HEAD)"
+python deploy/cloud-run/preflight.py \
+  --environment email-staging --project YOUR-PROJECT \
+  --region YOUR-REGION --service pursuit-kit-email --mode email \
+  --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
+  --nonsecret-env /secure/reviewed-email-env.yaml \
+  --image northamerica-northeast1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX
+
+python deploy/cloud-run/build.py --environment email-staging \
+  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app
+
+python deploy/cloud-run/bootstrap.py --environment email-staging \
+  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
+  --image northamerica-northeast1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
+  --bootstrap-account pursuit-bootstrap@YOUR-PROJECT.iam.gserviceaccount.com \
+  --runtime-role pursuit_app --db-secret pursuit-email-db:3
+
+python deploy/cloud-run/release.py --environment email-staging \
+  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
+  --image northamerica-northeast1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
+  --nonsecret-env /secure/reviewed-email-env.yaml \
+  --runtime-account pursuit-runtime@YOUR-PROJECT.iam.gserviceaccount.com \
+  --db-secret pursuit-email-db:3 --supabase-secret pursuit-email-supabase:2 \
+  --cookie-secret pursuit-email-cookie:4
+
+python deploy/cloud-run/smoke.py --environment email-staging \
+  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
+  --guide-origin https://YOUR-GUIDE.pages.dev
+
+python deploy/cloud-run/rollback.py --environment email-staging \
+  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
+  --previous-revision pursuit-kit-email-00001-abc
+```
+
+Add `--apply` only after every operator gate passes and the dry-run output is
+reviewed. Confirm flag spellings against the installed `gcloud` before apply.
+Use `--phase initial` for the first private rollout and `--phase update` for
+later releases; never reapply an initial private IAM policy to an already-public
+service. After an initial private deploy, run an authenticated infrastructure
+smoke, verify the public endpoint only with approval, then grant public
+invocation.
+
+## First-deploy origin discovery
+
+Reserve the Pages origin `P` before users rely on it. Deploy a private,
+secret-free placeholder service first to obtain the stable Cloud Run URL:
+
+```sh
+gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" \
+  --format 'value(status.url)'
+```
+
+Confirm HTTPS, region and hostname. Set that exact origin as `PUBLIC_URL` and
+`--expected-origin` for the real revision. Never register a tagged revision URL
+as the production issuer. Set the Cloudflare Pages production origin as
+`GUIDE_ORIGIN` before allowing its readiness check.
+
+## Privacy, logs and cost controls
+
+- Managed Cloud Run request logs can contain URLs with OAuth codes, handles,
+  reset tickets and five-minute download capabilities. Before real users,
+  inspect Cloud Run request logging, sink exclusions, Error Reporting, platform
+  access and retention. Exclude sensitive request logs from all applicable
+  sinks, including exported sinks, before storage. A sink exclusion does not
+  prevent initial provider processing; if that cannot be tolerated, stop and
+  redesign before launch.
+- The app emits allowlisted structured events only: operation, status class,
+  latency bucket, revision and random correlation ID. It does not log paths,
+  queries, cookies, Authorization headers, form fields, profile data, emails,
+  provider responses, proposal text, raw exception dumps or user identifiers.
+  HTTPX, HTTPCore, MCP and framework loggers are restricted. Synthetic canary
+  tests cover success, timeout and error paths.
+- Configure billing budgets and alerts but do not treat an alert or instance
+  limit as a spending cap. Record allowances, current consumption, region, tax
+  and overage behavior before choosing Track B. No custom domain, warm
+  instance, keep-alive schedule, paid email plan, paid WAF, load balancer, NAT
+  or always-on proxy is assumed.
+- Measure readiness traffic, auth failures, throttles, p95 latency, 5xx,
+  database connection pressure, memory, SMTP volume and billing. Rate-limit
+  signup, resend, recovery and registration at shared enforcement points
+  (Supabase Auth rate limits and platform limits); in-memory counters do not
+  work across replicas. Keep anonymous GETs cheap.
+- Supabase custom SMTP needs a verified sender, SPF/DKIM and low initial
+  limits. Disable link rewriting that breaks the Mac harness callback parser.
+
+## Related runbooks
+
+- [M6 — isolated email pilot](m6-email-pilot.md)
+- [M7 — Google cutover and rollback](m7-google-cutover.md)

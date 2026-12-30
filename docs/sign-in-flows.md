@@ -100,12 +100,15 @@ The link lasts at most an hour and works once. Finishing the reset **disconnects
 | Step | Path |
 | --- | --- |
 | Client asks for access | `/authorize` → `/connect/client` → the client's return address |
+| Public sign-in with inline login enabled | `/authorize` → `/connect/client` renders the sign-in page directly → the client's return address (one fewer 303) |
 | Google sign-in | `/auth/google` → Google through Supabase → `/auth/google/callback` |
 | Private signup | `/sign-up` → email → `/sign-up/confirmed` → `/authenticator` |
 | Private password reset | `/reset-password` → email → `/reset-password/callback/{ticket}` → `/authenticator` → `/reset-password/finish` |
 | Paid pilot password reset | The same, with `/reset-password/callback` and no ticket |
 
 These pages are on the workspace's own address, such as `your-service.onrender.com`. You never need an account at `dashboard.render.com`. That is the operator's console.
+
+Public email workspaces offer the same optional first-profile setup at consent as the Google service. Leaving the fieldset out preserves consent without profile fields; you can finish the profile later. Career editing stays off unless you enable it. On a Mac, the harness shows a cancellable connection status while a cold workspace answers its readiness check, with one total 90-second initial budget.
 
 **Changing the domain** affects every step. Update DNS and TLS, `PUBLIC_URL`, the Supabase Site URL and allowed redirects, Google settings and each client's server address. Then reconnect every client.
 

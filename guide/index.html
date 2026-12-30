@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect your AI client | Pursuit Kit</title>
+  {{CANONICAL}}
+  <link rel="stylesheet" href="{{STYLE_HREF}}">
+  <script src="/config.js" defer></script>
+  <script src="{{CONNECT_SRC}}" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#guide">Skip to setup steps</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/">Pursuit Kit</a>
+      <span class="kicker">Setup guide</span>
+    </div>
+  </header>
+  <main class="shell" id="guide" data-state="idle">
+    <section class="hero" aria-labelledby="page-title">
+      <p class="kicker">Setup guide</p>
+      <h1 id="page-title">Connect your AI client</h1>
+      <p class="lede">Choose a workspace, copy its server address into your AI client, then approve the connection in your browser. Your AI client writes the resume; Pursuit Kit finds the evidence, checks citations and saves the draft.</p>
+    </section>
+    {{WORKSPACE_SELECTOR}}
+    {{WORKSPACE_PANELS}}
+    <section class="panel" aria-labelledby="permissions-title">
+      <h2 id="permissions-title">What you approve</h2>
+      <p>Connecting a client lets it read matched evidence, create and review resumes including contact details, edit and approve drafts, set a default resume and create temporary download links. The link approval screen shows the client name and the exact return address. Use <strong>Allow</strong> only if you started the connection.</p>
+      <p><strong>Career editing is separate and off by default.</strong> Turning it on lets connected apps read your full career notes and imported excerpts, replace sources and save decisions. You can change this later in Career profile. Import tools stay unavailable until it is on.</p>
+      <p>A connection request lasts 10 minutes and a one-time approval code lasts 2 minutes. Download links expire after 5 minutes. Signing out of the website does not disconnect clients; use Connected apps in your workspace to disconnect one.</p>
+    </section>
+    <section class="panel" aria-labelledby="troubleshooting-title">
+      <h2 id="troubleshooting-title">Troubleshooting</h2>
+      <dl class="troubleshooting">
+        <div><dt>The first connection times out</dt><dd>A sleeping server may need a moment to start. Keep this page open, select Retry, and try the client again. You can still copy the setup steps now.</dd></div>
+        <div><dt>The request expired</dt><dd>Start authentication again from your AI client. A pending request is valid for 10 minutes.</dd></div>
+        <div><dt>Registration is rejected</dt><dd>Check the server address ends with <code>/mcp</code> and has no trailing slash. Email workspaces use fixed callback ports for coding clients; Google workspaces allow changing loopback ports.</dd></div>
+        <div><dt>The callback port is busy</dt><dd>Close the program using that port, or use another port when the workspace allows it. Email workspaces require the fixed ports shown in its client instructions.</dd></div>
+        <div><dt>Edit, approve or export is refused</dt><dd>Reconnect the client if it connected before those permissions existed.</dd></div>
+        <div><dt>Import tools are refused</dt><dd>Turn on career editing in Career profile. Connecting a client alone keeps it off.</dd></div>
+        <div><dt>Never share codes</dt><dd>Do not paste confirmation links, cookies, superseded download links or authenticator codes into chat or issues.</dd></div>
+      </dl>
+    </section>
+    <section class="panel local-option" aria-labelledby="local-title">
+      <h2 id="local-title">Prefer to run Pursuit Kit on your computer?</h2>
+      <p>The local app keeps your notes on your computer and needs no hosting account. It connects to local AI clients or can hand a draft between files.</p>
+      <p><a href="https://github.com/KshitijV97/pursuit-kit#clone-and-start">Clone and start the local app</a></p>
+    </section>
+  </main>
+  <footer class="site-footer shell">
+    <p>Pursuit Kit · <a href="https://github.com/KshitijV97/pursuit-kit/blob/main/docs/ai-clients.md">Connection guide</a></p>
+  </footer>
+</body>
+</html>

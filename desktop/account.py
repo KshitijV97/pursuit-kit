@@ -5,7 +5,7 @@ from hashlib import sha256
 from html.parser import HTMLParser
 import re
 from secrets import token_urlsafe
-from time import time
+from time import monotonic, time
 from urllib.parse import parse_qs, urlsplit
 
 from hosted.config import Settings
@@ -14,6 +14,66 @@ from hosted.passwords import REJECTIONS, password_error
 
 class SetupError(Exception):
     """Only fixed, user-facing messages may be passed to this exception."""
+
+
+INITIAL_CONNECT_BUDGET = 90.0
+READY_REQUEST_LIMIT = 5.0
+READY_RETRY_DELAYS = (1.0, 2.0, 4.0)
+
+
+def wait_until_ready(http, cancelled, *, budget=None, clock=monotonic):
+    """Wait for a cold workspace with one total budget across safe GET retries.
+
+    Only GET /readyz is retried. Existing servers without the route are treated
+    as unknown so older deployments keep working.
+    """
+    if budget is None:
+        budget = INITIAL_CONNECT_BUDGET
+    deadline = clock() + budget
+    attempt = 0
+    while not cancelled.is_set():
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return "timeout"
+        response = None
+        try:
+            try:
+                response = http.get("/readyz", timeout=min(remaining, READY_REQUEST_LIMIT))
+            except TypeError:
+                response = http.get("/readyz")
+        except Exception:
+            response = None
+        if response is not None:
+            status = response.status_code
+            if status == 200:
+                try:
+                    data = response.json()
+                except Exception:
+                    data = None
+                if (isinstance(data, dict) and set(data) == {"status"}
+                        and data.get("status") == "ready"):
+                    return "ready"
+                return "unknown"
+            if status not in (408, 429) and status < 500:
+                return "unknown"
+            retry_after = None
+            try:
+                raw = response.headers.get("retry-after", "")
+                if raw:
+                    retry_after = max(0.0, float(raw))
+            except (AttributeError, TypeError, ValueError):
+                retry_after = None
+            delay = retry_after if retry_after is not None else READY_RETRY_DELAYS[
+                min(attempt, len(READY_RETRY_DELAYS) - 1)]
+        else:
+            delay = READY_RETRY_DELAYS[min(attempt, len(READY_RETRY_DELAYS) - 1)]
+        attempt += 1
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return "timeout"
+        if cancelled.wait(min(max(delay, 0.05), remaining)):
+            return "cancelled"
+    return "cancelled"
 
 
 class CredentialsRejected(SetupError):

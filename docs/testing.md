@@ -26,8 +26,31 @@ On Linux, add `--with-deps` to the last command if browser libraries are missing
 | `.venv/bin/python -m scripts.acceptance regression` | Every criterion below. Saves results in `test-results/acceptance.json`. |
 | `.venv/bin/python -m unittest discover -s tests/hosted` | Hosted accounts, MCP, exports, billing and onboarding |
 | `.venv/bin/python -m unittest discover -s tests -t .` | All tests |
+| `.venv/bin/python scripts/build_guide.py --output dist/guide --google-origin https://pursuit-kit-public.onrender.com` | Deterministic static guide build (add `--email-origin` for both workspaces) |
+| `.venv/bin/python scripts/check_guide.py --directory dist/guide` | Generated guide HTML links, assets and `_headers` policy |
+| `.venv/bin/python scripts/smoke_container.py --image pursuit-kit:local` | Read-only container smoke after `docker build --platform linux/amd64 -t pursuit-kit:local .` |
+| `python deploy/cloud-run/release.py --environment email-staging ...` | Cloud Run dry run; no cloud calls without `--apply` (see [release guide](../deploy/cloud-run/README.md)) |
 
 The desktop window tests are skipped unless you also install `requirements-harness.txt`.
+
+### Disposable PostgreSQL checks
+
+`tests.hosted.test_runtime.PostgresRuntime` skips unless `POSTGRES_TEST_URL`
+points at a disposable PostgreSQL database. Use synthetic credentials and a
+local container, for example:
+
+```sh
+docker run --rm -d --name pursuit-pg -e POSTGRES_PASSWORD=synthetic \
+  -e POSTGRES_USER=postgres -e POSTGRES_DB=pursuit_test \
+  -p 127.0.0.1::5432 postgres:16-alpine
+PORT=$(docker port pursuit-pg 5432/tcp | sed 's/.*://')
+POSTGRES_TEST_URL="postgresql://postgres:synthetic@127.0.0.1:$PORT/pursuit_test?sslmode=disable" \
+  .venv/bin/python -m unittest tests.hosted.test_runtime.PostgresRuntime -v
+docker rm -f pursuit-pg
+```
+
+CI runs the same opt-in test with a temporary `postgres:16-alpine` service and
+synthetic credentials. No production secrets are used.
 
 ## Pre-commit hooks
 

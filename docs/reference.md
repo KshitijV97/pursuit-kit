@@ -14,11 +14,12 @@ Exact names, limits and settings. For the ideas behind them, read the [architect
 | **Hosted web** | [`hosted/web.py`](../hosted/web.py) has the routes, pages and MCP endpoint. [`hosted/config.py`](../hosted/config.py) checks settings and return addresses. |
 | **Hosted accounts** | [`hosted/identity.py`](../hosted/identity.py) talks to Supabase. [`hosted/connector.py`](../hosted/connector.py) issues client grants. [`hosted/passwords.py`](../hosted/passwords.py) has the password rules. |
 | **Hosted resumes** | [`hosted/resumes.py`](../hosted/resumes.py), [`hosted/drafting.py`](../hosted/drafting.py), [`hosted/layout.py`](../hosted/layout.py) and [`hosted/exports.py`](../hosted/exports.py) |
-| **Hosted data** | [`hosted/store.py`](../hosted/store.py) defines the tables. [`hosted/private-signup.sql`](../hosted/private-signup.sql) limits private signup. |
-| **Hosted extras** | [`hosted/billing.py`](../hosted/billing.py) runs Stripe test mode. [`hosted/plugins.py`](../hosted/plugins.py) builds the client packages. |
+| **Hosted data** | [`hosted/store.py`](../hosted/store.py) defines the tables and engine pool. [`hosted/bootstrap.py`](../hosted/bootstrap.py) provisions and verifies the schema. [`hosted/private-signup.sql`](../hosted/private-signup.sql) limits private signup. |
+| **Hosted extras** | [`hosted/billing.py`](../hosted/billing.py) runs Stripe test mode. [`hosted/plugins.py`](../hosted/plugins.py) builds the client packages. [`hosted/logs.py`](../hosted/logs.py) emits allowlisted structured events. [`Dockerfile`](../Dockerfile) and [`scripts/smoke_container.py`](../scripts/smoke_container.py) package and smoke-check the runtime image. |
+| **Release tools** | [`deploy/cloud-run/`](../deploy/cloud-run/README.md) has dry-run-first preflight, build, bootstrap, release, smoke and rollback scripts plus M6/M7 runbooks. |
 | **Mac harness** | [`desktop/`](../desktop) and [`harness_mcp.py`](../harness_mcp.py) |
-| **Browser pages** | [`static/`](../static) |
-| **Scripts** | [`scripts/acceptance.py`](../scripts/acceptance.py), [`scripts/project_status.py`](../scripts/project_status.py), [`scripts/check_docs.py`](../scripts/check_docs.py), [`scripts/harness.py`](../scripts/harness.py) and [`scripts/install-harness.sh`](../scripts/install-harness.sh) |
+| **Browser pages** | [`static/`](../static) and the static setup guide in [`guide/`](../guide), built by [`scripts/build_guide.py`](../scripts/build_guide.py) |
+| **Scripts** | [`scripts/acceptance.py`](../scripts/acceptance.py), [`scripts/project_status.py`](../scripts/project_status.py), [`scripts/check_docs.py`](../scripts/check_docs.py), [`scripts/harness.py`](../scripts/harness.py), [`scripts/measure_onboarding.py`](../scripts/measure_onboarding.py), [`scripts/build_guide.py`](../scripts/build_guide.py) and [`scripts/install-harness.sh`](../scripts/install-harness.sh) |
 
 ## MCP tools
 
@@ -149,6 +150,7 @@ GET requests must use a localhost address. POST requests also need the token fro
 
 | Purpose | Routes | Available on |
 | --- | --- | --- |
+| Health and readiness | `/healthz`, `/readyz` | All |
 | Workspace | `/`, `/profile`, `/career`, `/runs/{id}`, `/account/data` | All |
 | Export | `/print/{id}`, `/docx/{id}`, `/download/{ticket}` | All |
 | Client access | `/connect/client`, `/connect/disconnect`, `/register`, `/authorize`, `/token`, `/.well-known/…` | All |
@@ -168,9 +170,13 @@ Start from [`hosted.env.example`](../hosted.env.example). [Deployment](deploymen
 | --- | --- |
 | `PUBLIC_URL` | The site's address, without a trailing slash. Defaults to Render's address. |
 | `DATABASE_URL` | PostgreSQL connection. SQLite works only on localhost. |
+| `SCHEMA_MODE` | `auto` (default for Render and tests) creates missing tables at startup. `verify` creates nothing and requires provisioning with `python -m hosted.bootstrap`. |
+| `GUIDE_ORIGIN` | Optional exact Pages origin allowed to read `GET /readyz` from browser JavaScript. No credentials and no wildcard. |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_POOL_TIMEOUT`, `DB_CONNECT_TIMEOUT` | Connection pool bounds. Defaults match Render. Cloud Run starts with `2`, `1`, `3` and `5`. |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Supabase project address and public key |
 | `HOSTED_COOKIE_KEY` | Encrypts cookies, reset links and downloads. Changing it signs everyone out of the website. |
 | `PURSUIT_PUBLIC_SIGNUP` | `true` enables [verified email signup](deployment.md#public-with-email) with MFA and no checkout. Leave owner and Stripe settings empty and Google-only mode off. |
+| `INLINE_CONNECT_LOGIN` | `true` renders the sign-in page directly from an unsigned `/connect/client` request, removing one internal 303. Default `false`; enable only after testing the deployment. |
 | `PURSUIT_PUBLIC_GOOGLE` | `true` opens signup to verified Google accounts |
 | `PUBLIC_SUPPORT_EMAIL` | Contact address on the public `/privacy` page |
 | `PURSUIT_OWNER_ID`, `PURSUIT_OWNER_EMAIL` | Turn on private mode. Set both. The ID is a user UUID, or `signup` for self-registration. |

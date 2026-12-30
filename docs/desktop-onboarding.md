@@ -45,6 +45,8 @@ Restart the client. The installer leaves an existing `pursuit-kit-harness` entry
 
 For a second client, start onboarding there and choose **Sign in** with the same account. Each client gets its own access.
 
+If the workspace is asleep, the harness shows a cancellable **Connecting to your workspace** window while it checks readiness in the background. It uses one 90-second total budget across safe readiness checks; choosing **Cancel** stops waiting without sending your credentials.
+
 ## If you get stuck
 
 | Problem | What to do |
