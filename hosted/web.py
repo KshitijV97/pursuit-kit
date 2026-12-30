@@ -988,6 +988,7 @@ def create_app(settings=None, sessions=None, identity=None, billing=None):
             headers["Vary"] = "Origin"
             if request.headers.get("origin") == config.guide_origin:
                 headers["Access-Control-Allow-Origin"] = config.guide_origin
+                headers["Access-Control-Expose-Headers"] = "Retry-After"
         if ready:
             return JSONResponse({"status": "ready"}, headers=headers)
         return JSONResponse({"status": "unavailable"}, status_code=503,

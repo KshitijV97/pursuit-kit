@@ -13,7 +13,7 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 | M0 | Complete | Not started | Pending operator access | Live baseline when an operator approves a test origin |
 | M1 | Complete | Not started | Not started | Container build (M2) |
 | M2 | Complete | Not started | Not started | Static guide (M3) |
-| M3 | In progress | Not started | Not started | Static guide |
+| M3 | Complete | Not started | Not started | M4a/M4b flows |
 | M4a | Not started | Not started | Not started | Inline sign-in behind flag |
 | M4b | Not started | Not started | Not started | Email profile at consent, desktop status |
 | M4c | Deferred | — | — | Follow-up only |
@@ -184,7 +184,57 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
 
 ## M3 — Static connection guide
 
-Pending.
+### Changes
+
+- `guide/index.html`, `guide/404.html`, `guide/styles.css`, `guide/connect.js`
+  and `guide/_headers`: static, JS-optional setup guide with workspace radio
+  selection, host labels, exact `/mcp` address, copy buttons, Codex/Claude
+  Code/OpenCode/Antigravity/Claude.ai/ChatGPT/Gemini instructions, permissions,
+  troubleshooting and local option. Email workspaces show fixed callback ports,
+  Mac harness lines (when the auth origin is supplied) and no plugin links.
+  Google workspaces show plugin links and no harness section.
+- `scripts/build_guide.py`: validates reviewed HTTPS provider hosts (or explicit
+  loopback fixture mode), rejects credentials, paths, queries, fragments and
+  non-fixture ports, validates distinct callback ports, emits only enabled
+  workspaces in HTML, `config.js` and CSP `connect-src`. Content-hashed CSS/JS
+  are immutable; HTML, 404 and `config.js` revalidate. Generated files only;
+  stale generated files are removed.
+- `connect.js`: waits for selection or Connect, issues one plain GET to
+  `/readyz` with `credentials: "omit"`, `referrerPolicy: "no-referrer"`,
+  `cache: "no-store"` and manual redirect handling. Validates 200, exact JSON
+  content type and `{"status":"ready"}`. Shows starting hint after 2 seconds,
+  allows three attempts inside a shared 75-second deadline with backoff/jitter,
+  respects a shorter `Retry-After` and stops for a longer one, classifies
+  redirects/invalid JSON/nontransient 4xx as unavailable, cancels on workspace
+  switch, deduplicates clicks and never polls after completion.
+- `hosted/web.py`: `/readyz` now exposes `Retry-After` via
+  `Access-Control-Expose-Headers: Retry-After` only for the exact configured
+  guide origin, so the guide can respect it cross-origin. Updated
+  `docs/reference.md` and `docs/deployment.md`.
+- `tests/unit/test_guide_build.py`: 9 tests for validation, escaping, enabled
+  workspace filtering, CSP/header policy, fixed callbacks, harness/plugin
+  separation, output cleanup and fixture gating.
+- `tests/integration/test_guide.py`: 6 tests serving generated files over HTTP
+  with `_headers` applied: production headers checked over HTTP, JS-disabled
+  rendering with no backend, 375/768/1440 layouts, no requests before
+  selection, success/503/invalid JSON/Render HTML/redirect/404/long
+  `Retry-After` cases, manual retry, 2-second hint, click deduplication,
+  switch cancellation, keyboard, clipboard denial and reduced motion.
+
+### Verification
+
+- `.venv/bin/python -m unittest tests.unit.test_guide_build`: 9 passed.
+- `.venv/bin/python -m unittest tests.integration.test_guide`: 6 passed.
+- OpenCode CLI checked locally: `opencode v2.3.2` supports
+  `opencode mcp add --global <name> --url <url>` and
+  `opencode mcp auth <name>`. Email instructions pin the fixed callback in
+  configuration instead of using a random-port command.
+
+### Skipped or pending
+
+- Cloudflare Pages hosting, `_headers` processing at a real Pages edge and
+  live HTTPS origins remain M6/M7 operator work. Tests apply the generated
+  `_headers` file over HTTP locally.
 
 ## M4a / M4b — Sign-in and consent flow
 

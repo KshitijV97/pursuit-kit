@@ -17,8 +17,8 @@ Exact names, limits and settings. For the ideas behind them, read the [architect
 | **Hosted data** | [`hosted/store.py`](../hosted/store.py) defines the tables and engine pool. [`hosted/bootstrap.py`](../hosted/bootstrap.py) provisions and verifies the schema. [`hosted/private-signup.sql`](../hosted/private-signup.sql) limits private signup. |
 | **Hosted extras** | [`hosted/billing.py`](../hosted/billing.py) runs Stripe test mode. [`hosted/plugins.py`](../hosted/plugins.py) builds the client packages. [`Dockerfile`](../Dockerfile) and [`scripts/smoke_container.py`](../scripts/smoke_container.py) package and smoke-check the runtime image. |
 | **Mac harness** | [`desktop/`](../desktop) and [`harness_mcp.py`](../harness_mcp.py) |
-| **Browser pages** | [`static/`](../static) |
-| **Scripts** | [`scripts/acceptance.py`](../scripts/acceptance.py), [`scripts/project_status.py`](../scripts/project_status.py), [`scripts/check_docs.py`](../scripts/check_docs.py), [`scripts/harness.py`](../scripts/harness.py), [`scripts/measure_onboarding.py`](../scripts/measure_onboarding.py) and [`scripts/install-harness.sh`](../scripts/install-harness.sh) |
+| **Browser pages** | [`static/`](../static) and the static setup guide in [`guide/`](../guide), built by [`scripts/build_guide.py`](../scripts/build_guide.py) |
+| **Scripts** | [`scripts/acceptance.py`](../scripts/acceptance.py), [`scripts/project_status.py`](../scripts/project_status.py), [`scripts/check_docs.py`](../scripts/check_docs.py), [`scripts/harness.py`](../scripts/harness.py), [`scripts/measure_onboarding.py`](../scripts/measure_onboarding.py), [`scripts/build_guide.py`](../scripts/build_guide.py) and [`scripts/install-harness.sh`](../scripts/install-harness.sh) |
 
 ## MCP tools
 

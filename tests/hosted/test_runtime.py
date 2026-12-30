@@ -241,6 +241,8 @@ class RuntimeReadiness(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("Origin", response.headers.get("vary", ""))
                 self.assertEqual(response.headers.get("access-control-allow-origin"), expected)
+                self.assertEqual(response.headers.get("access-control-expose-headers"),
+                                 "Retry-After" if expected else None)
                 self.assertNotIn("access-control-allow-credentials", response.headers)
                 if expected:
                     self.assertEqual(response.headers["access-control-allow-origin"], guide)

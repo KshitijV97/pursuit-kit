@@ -141,6 +141,22 @@ For private and paid setups:
 
 Supabase's built-in email only reaches members of your Supabase organization and sends very few messages per hour. Set up [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) before inviting anyone else.
 
+## Static setup guide
+
+Build the public instructions for Cloudflare Pages from reviewed origins:
+
+```sh
+.venv/bin/python scripts/build_guide.py --output dist/guide \
+  --google-origin https://pursuit-kit-public.onrender.com
+```
+
+Add `--email-origin` (and optionally `--email-auth-origin` for exact Mac harness
+lines) when an email workspace is verified. The script emits only enabled
+workspaces, hashed assets and a restrictive `_headers` CSP. Ordinary unit tests
+use the explicit `--test-fixture` flag for loopback origins; production builds
+reject local or unreviewed hosts. See the [migration plan](plans/cloud-run-migration.md)
+for the staged rollouts.
+
 ## Container image
 
 The runtime image installs `requirements-hosted.txt` only and runs as UID
