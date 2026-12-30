@@ -18,7 +18,7 @@ Exact names, limits and settings. For the ideas behind them, read the [architect
 | **Hosted extras** | [`hosted/billing.py`](../hosted/billing.py) runs Stripe test mode. [`hosted/plugins.py`](../hosted/plugins.py) builds the client packages. |
 | **Mac harness** | [`desktop/`](../desktop) and [`harness_mcp.py`](../harness_mcp.py) |
 | **Browser pages** | [`static/`](../static) |
-| **Scripts** | [`scripts/acceptance.py`](../scripts/acceptance.py), [`scripts/project_status.py`](../scripts/project_status.py), [`scripts/harness.py`](../scripts/harness.py) and [`scripts/install-harness.sh`](../scripts/install-harness.sh) |
+| **Scripts** | [`scripts/acceptance.py`](../scripts/acceptance.py), [`scripts/project_status.py`](../scripts/project_status.py), [`scripts/check_docs.py`](../scripts/check_docs.py), [`scripts/harness.py`](../scripts/harness.py) and [`scripts/install-harness.sh`](../scripts/install-harness.sh) |
 
 ## MCP tools
 

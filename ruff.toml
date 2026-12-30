@@ -1,0 +1,9 @@
+# Catch likely bugs without reformatting the code.
+target-version = "py310"
+
+[lint]
+select = ["E9", "F", "B"]
+
+[lint.flake8-bugbear]
+# MCP tool signatures declare their schema with Field defaults.
+extend-immutable-calls = ["pydantic.Field"]

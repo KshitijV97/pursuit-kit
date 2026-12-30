@@ -6,7 +6,6 @@ import zipfile
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
-from unittest.mock import patch
 
 from app import evidence, new_server
 from tests.fixtures import JOB, OUTPUT, PROFILE, file_data, sourced

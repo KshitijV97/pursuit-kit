@@ -124,7 +124,7 @@ def requirement_spans(job):
                 candidates[priority].append(quote)
                 seen.add(quote.casefold())
     picked = []
-    for priority, cap in zip(PRIORITIES, (5, 4, 3)):
+    for priority, cap in zip(PRIORITIES, (5, 4, 3), strict=True):
         choices = candidates[priority]
         if priority != "Must-have" and len(choices) > cap:
             earliest = sorted(range(len(choices)), key=lambda i: -bool(skill_tags(choices[i])))[:cap]
