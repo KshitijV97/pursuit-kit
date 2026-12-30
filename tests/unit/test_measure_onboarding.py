@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -12,6 +13,7 @@ from scripts import measure_onboarding as measure
 class Handler(BaseHTTPRequestHandler):
     responses = {}
     requests = []
+    delay = 0.0
 
     def log_message(self, *args):
         pass
@@ -23,6 +25,8 @@ class Handler(BaseHTTPRequestHandler):
             "content_type": self.headers.get("Content-Type"),
         })
         status, headers, body = type(self).responses.get(self.path, (404, {}, b"{}"))
+        if type(self).delay:
+            time.sleep(type(self).delay)
         self.send_response(status)
         for name, value in headers.items():
             self.send_header(name, value)
@@ -175,6 +179,21 @@ class MeasureOnboarding(unittest.TestCase):
         self.assertEqual(self.requests, [])
         with self.assertRaises(SystemExit):
             self.run_measure("--scenario", "oauth")
+
+    def test_timeout_is_classified_without_leaking_body(self):
+        self.responses["/readyz"] = (200, {"Content-Type": "application/json"},
+                                     b'{"status":"ready","leak":"canary-timeout"}')
+        self.server.RequestHandlerClass.delay = 0.25
+        try:
+            rc = measure.main(["--origin", self.origin, "--scenario", "readyz",
+                               "--output", str(self.output), "--timeout", "0.05"])
+        finally:
+            self.server.RequestHandlerClass.delay = 0.0
+        self.assertEqual(rc, 0)
+        record = self.record()
+        self.assertEqual(record["response_class"], "timeout")
+        self.assertEqual(record["logical_attempts"], 1)
+        self.assertNotIn("canary", self.output.read_text())
 
     def test_network_failure_is_classified_without_error_text(self):
         self.server.shutdown()

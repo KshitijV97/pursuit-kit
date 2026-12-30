@@ -238,6 +238,52 @@ class PublicSignup(HostedClientMixin, unittest.TestCase):
             self.assertEqual(db.get(Account, OWNER).profile["name"], PROFILE["name"])
             self.assertTrue(db.get(Account, OWNER).profile["allowCareerTools"])
 
+
+    def test_recovery_preserves_valid_pending_handle_and_drops_expired(self):
+        for expire_before_finish, expected in ((False, True), (True, False)):
+            with self.subTest(expire=expire_before_finish):
+                settings = replace(self.settings, recovery_email=True, inline_connect_login=True)
+                sessions = database(settings.db_url)
+                identity = FakeIdentity()
+                client = TestClient(create_app(settings, sessions, identity), base_url=ORIGIN,
+                                    follow_redirects=False)
+                client.__enter__()
+                self.addCleanup(client.__exit__, None, None, None)
+                with patch.object(self, "client", client, create=True), \
+                        patch.object(self, "settings", settings):
+                    _, consent, handle = self.authorize_for(client, settings)
+                    page = client.get(consent)
+                    self.assertIn(f"/reset-password?connect={handle}", page.text)
+                    reset = client.get(f"/reset-password?connect={handle}")
+                    self.assertEqual(reset.status_code, 200)
+                    self.assertIn(f"/sign-in?connect={handle}", reset.text)
+                    requested = self.form("/reset-password", {"email": "owner@example.test"},
+                                          reset.text, client)
+                    self.assertEqual(requested.status_code, 200)
+                    recovery_call = next(call for call in reversed(identity.calls)
+                                         if call[1].startswith("/recover?"))
+                    callback = parse_qs(urlsplit(recovery_call[1]).query)["redirect_to"][0]
+                    callback_path = urlsplit(callback).path
+                    self.assertEqual(callback_path, "/reset-password/callback")
+                    challenge = client.get(callback_path + "?code=fresh")
+                    self.assertEqual(challenge.status_code, 303)
+                    self.assertEqual(challenge.headers["location"], "/authenticator")
+                    verified = self.form("/authenticator", {"factor": FACTOR, "code": "123456"},
+                                         client.get("/authenticator").text, client)
+                    self.assertEqual(verified.headers["location"], "/reset-password/finish")
+                    finish = client.get("/reset-password/finish")
+                    self.assertEqual(finish.status_code, 200)
+                    if expire_before_finish:
+                        with sessions.begin() as db:
+                            db.query(Authorization).update({"expires": 0})
+                    changed = self.form("/reset-password/finish",
+                                        {"password": "replacement-password"}, finish.text, client)
+                    self.assertEqual(changed.status_code, 303)
+                    if expected:
+                        self.assertEqual(changed.headers["location"], f"/sign-in?connect={handle}")
+                    else:
+                        self.assertEqual(changed.headers["location"], "/sign-in")
+
     def test_email_link_other_browser_expired_pending_and_replay(self):
         settings, sessions, identity, client = self.fresh_app(True)
         client_id, consent, handle = self.authorize_for(client, settings)

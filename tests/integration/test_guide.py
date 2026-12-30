@@ -302,6 +302,8 @@ class GuideBrowser(unittest.TestCase):
             wait_state("ready")
             self.assertIn("is ready", page.locator("#readiness-status").inner_text())
             self.assertEqual(len(google.requests), 1)
+            page.wait_for_timeout(400)
+            self.assertEqual(len(google.requests), 1)
             request = google.requests[0]
             self.assertEqual(request["method"], "GET")
             self.assertEqual(request["path"], "/readyz")
@@ -334,6 +336,11 @@ class GuideBrowser(unittest.TestCase):
                     self.assertEqual(google.requests[0]["path"], "/readyz")
                     self.assertNotIn("is ready", page.locator("#readiness-message").inner_text())
                     self.assertTrue(page.locator("#retry-button").is_visible())
+
+            prepare(google_response=(503, {"Retry-After": "0"}, b'{"status":"unavailable"}'))
+            page.get_by_role("button", name="Connect", exact=True).click()
+            wait_state("unavailable")
+            self.assertEqual(len(google.requests), 3)
 
             # Manual retry after an unavailable result.
             prepare(google_response=(404, {}, b"{}"))
@@ -411,6 +418,28 @@ class GuideBrowser(unittest.TestCase):
             self.assertEqual(clipboard.locator(".workspace-panel:not([hidden]) .copy-status").inner_text(),
                              "Copy failed. Select the server address and copy it manually.")
             self.assertIn("/mcp", clipboard.locator("#endpoint-google").inner_text())
+
+            copied = self.context(viewport={"width": 768, "height": 900}).new_page()
+            copied.add_init_script(
+                "Object.defineProperty(navigator, 'clipboard', { configurable: true,"
+                " value: { writeText: async text => { window.__copied = text; } } });")
+            copied.goto(static.origin + "/")
+            endpoint = copied.locator("#endpoint-google").inner_text()
+            copied.locator(".workspace-panel:not([hidden]) .copy-button").click()
+            copied.wait_for_selector(".workspace-panel:not([hidden]) .copy-status:has-text('copied')",
+                                     state="attached")
+            self.assertEqual(copied.evaluate("window.__copied"), endpoint)
+
+            # Switching away during a Retry-After backoff cancels the pending retry.
+            google.requests.clear()
+            google.default = (503, {"Retry-After": "1"}, b'{"status":"unavailable"}')
+            page.locator('input[name="workspace"][value="google"]').check()
+            page.wait_for_timeout(150)
+            self.assertEqual(len(google.ready_records()), 1)
+            page.locator('input[name="workspace"][value="email"]').check()
+            page.wait_for_selector('#guide[data-state="ready"]', state="attached")
+            page.wait_for_timeout(1200)
+            self.assertEqual(len(google.ready_records()), 1)
 
     def test_reduced_motion_and_mobile_usable(self):
         context = self.context(viewport={"width": 375, "height": 900}, reduced_motion="reduce")

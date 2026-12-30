@@ -3,6 +3,7 @@ import asyncio
 from contextlib import redirect_stdout
 from dataclasses import replace
 import io
+import json
 import os
 import sqlite3
 import tempfile
@@ -228,6 +229,55 @@ class RuntimeReadiness(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_bootstrap_verify_only_cli_and_invalid_runtime_role(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as temp:
+            url = f"sqlite:///{temp}/cli.db"
+            output = io.StringIO()
+            with patch.dict(os.environ, {"DATABASE_URL": url}), redirect_stdout(output):
+                self.assertEqual(bootstrap.main(["--verify-only"]), 1)
+            self.assertIn("Schema verification failed.", output.getvalue())
+            with patch.dict(os.environ, {"DATABASE_URL": url}), redirect_stdout(io.StringIO()):
+                self.assertEqual(bootstrap.main([]), 0)
+            env = {**os.environ, "DATABASE_URL": url}
+            result = subprocess.run([sys.executable, "-m", "hosted.bootstrap", "--verify-only"],
+                                    capture_output=True, text=True, env=env, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("Schema ready.", result.stdout)
+            output = io.StringIO()
+            with patch.dict(os.environ, {"DATABASE_URL": url}), redirect_stdout(output):
+                self.assertEqual(bootstrap.main(["--runtime-role", "bad role!"]), 1)
+            self.assertIn("bootstrap or verification failed", output.getvalue())
+
+    def test_request_event_on_error_path_excludes_path_and_query_canary(self):
+        from starlette.applications import Starlette
+        from starlette.responses import PlainTextResponse
+        from starlette.routing import Route
+        from hosted.logs import RequestEvents
+
+        async def fail(request):
+            raise RuntimeError("canary-exception-text")
+
+        async def ok(request):
+            return PlainTextResponse("ok")
+
+        app = Starlette(routes=[Route("/boom", fail), Route("/ok", ok)])
+        app.add_middleware(RequestEvents)
+        with TestClient(app, raise_server_exceptions=False) as client:
+            with self.assertLogs("pursuit.events", level="INFO") as logs:
+                failed = client.get("/boom?token=CANARY-QUERY-SECRET")
+                success = client.get("/ok?code=CANARY-CODE-SECRET")
+            self.assertEqual(failed.status_code, 500)
+            self.assertEqual(success.status_code, 200)
+            combined = "\n".join(logs.output)
+            self.assertNotIn("canary", combined.lower())
+            self.assertNotIn("CANARY", combined)
+            payloads = [json.loads(line.split(":", 2)[2]) for line in logs.output]
+            boom = [item for item in payloads if item["operation"] == "other"]
+            self.assertEqual(boom[0]["status_class"], "5xx")
+            self.assertTrue(any(item["status_class"] == "2xx" for item in payloads))
+
     def test_readyz_cors_is_exact_and_host_is_trusted(self):
         guide = "https://guide.example.test"
         settings = make_settings(guide_origin=guide)
@@ -270,7 +320,6 @@ class RuntimeReadiness(unittest.TestCase):
             combined = "\n".join(logs.output)
             self.assertNotIn("canary", combined.lower())
             self.assertNotIn("SYNTHETIC-QUERY-TOKEN", combined)
-            import json
             payloads = [json.loads(line.split(":", 2)[2]) for line in logs.output]
             asset = [item for item in payloads if item["operation"] == "asset"]
             self.assertEqual(len(asset), 1)

@@ -1,10 +1,13 @@
 """Dry-run, validation and fail-closed checks for Cloud Run operator scripts."""
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -233,6 +236,132 @@ class DeployScripts(unittest.TestCase):
                     "https://pursuit-kit-email.run.app:8443"):
             with self.assertRaises(common.ReleaseError):
                 common.validate_origin(bad)
+
+
+
+    def test_apply_paths_are_parameterized_and_can_be_mocked_without_cloud(self):
+        release_checks = self.common_args() + [
+            "--image", DIGEST, "--nonsecret-env", str(self.env_file),
+            "--runtime-account", "pursuit-runtime@pursuit-kit-test.iam.gserviceaccount.com",
+            "--db-secret", "pursuit-email-db:3", "--supabase-secret", "pursuit-email-supabase:2",
+            "--cookie-secret", "pursuit-email-cookie:4", "--apply"]
+        with patch.object(release, "run_checked") as runner:
+            code, output = self.run_script(release, release_checks)
+        self.assertEqual(code, 0, output)
+        command = runner.call_args.args[0]
+        self.assertEqual(command[:3], ["gcloud", "run", "deploy"])
+        self.assertIn("--no-allow-unauthenticated", command)
+        self.assertIn("--set-secrets", command)
+        self.assertNotIn("synthetic-secret", " ".join(command))
+
+        real_run = subprocess.run
+
+        def fake_cloud_run(command, *args, **kwargs):
+            if command[0] == "gcloud":
+                return SimpleNamespace(stdout="pursuit-kit-email-00007-new\n", returncode=0)
+            return real_run(command, *args, **kwargs)
+
+        with patch.object(release, "run_checked") as runner, patch.object(
+                release.subprocess, "run", side_effect=fake_cloud_run):
+            code, output = self.run_script(release, release_checks + ["--phase", "update"])
+        self.assertEqual(code, 0, output)
+        self.assertEqual(runner.call_count, 2)
+        self.assertIn("--no-traffic", runner.call_args_list[0].args[0])
+        promote = runner.call_args_list[1].args[0]
+        self.assertIn("pursuit-kit-email-00007-new=100", promote)
+        self.assertEqual(promote[:5], ["gcloud", "run", "services", "update-traffic",
+                                       "pursuit-kit-email"])
+
+        with patch.object(bootstrap, "run_checked") as runner:
+            code, output = self.run_script(bootstrap, self.common_args() + [
+                "--apply", "--image", DIGEST,
+                "--bootstrap-account", "pursuit-bootstrap@pursuit-kit-test.iam.gserviceaccount.com",
+                "--runtime-role", "pursuit_app", "--db-secret", "pursuit-email-db:3"])
+        self.assertEqual(code, 0, output)
+        self.assertEqual(runner.call_count, 2)
+        self.assertIn("hosted.bootstrap", " ".join(runner.call_args_list[0].args[0]))
+
+        with patch.object(rollback, "run_checked") as runner:
+            code, output = self.run_script(rollback, self.common_args() + [
+                "--apply", "--previous-revision", "pursuit-kit-email-00001-abc"])
+        self.assertEqual(code, 0, output)
+        self.assertEqual(runner.call_count, 1)
+        self.assertIn("pursuit-kit-email-00001-abc=100", runner.call_args.args[0])
+
+        def fake_docker_run(command, *args, **kwargs):
+            if command[0] == "docker":
+                return SimpleNamespace(stdout="sha256:" + "b" * 64, returncode=0)
+            return real_run(command, *args, **kwargs)
+
+        with patch.object(build, "git_dirty", return_value=False), \
+                patch.object(build, "run_checked") as runner, patch.object(
+                build.subprocess, "run", side_effect=fake_docker_run):
+            code, output = self.run_script(build, self.common_args() + ["--apply"])
+        self.assertEqual(code, 0, output)
+        self.assertEqual(runner.call_count, 1)
+        self.assertIn("sha256:" + "b" * 64, output)
+
+        with patch.object(preflight, "git_dirty", return_value=False), \
+                patch.object(preflight.shutil, "which", return_value="/usr/bin/tool"):
+            code, output = self.run_script(preflight, self.common_args() + [
+                "--apply", "--nonsecret-env", str(self.env_file), "--image", DIGEST])
+        self.assertEqual(code, 0, output)
+        self.assertIn("APPLY [email-staging] preflight", output)
+        with patch.object(preflight, "git_dirty", return_value=True):
+            code, output = self.run_script(preflight, self.common_args() + [
+                "--apply", "--nonsecret-env", str(self.env_file), "--image", DIGEST])
+        self.assertEqual(code, 2, output)
+        self.assertIn("clean Git working tree", output)
+
+        response_map = {
+            "/healthz": (200, {"Cache-Control": "no-store"}, b'{"status":"alive"}'),
+            "/readyz": (200, {"Cache-Control": "no-store"}, b'{"status":"ready"}'),
+            "/.well-known/oauth-authorization-server": (200, {}, (
+                '{"issuer":"' + ORIGIN + '","authorization_endpoint":"' + ORIGIN +
+                '/authorize","token_endpoint":"' + ORIGIN + '/token","registration_endpoint":"' +
+                ORIGIN + '/register"}').encode()),
+            "/.well-known/oauth-protected-resource": (200, {}, (
+                '{"resource":"' + ORIGIN + '/mcp","authorization_servers":["' + ORIGIN + '"]}').encode()),
+            "/.well-known/oauth-protected-resource/mcp": (200, {}, (
+                '{"resource":"' + ORIGIN + '/mcp","authorization_servers":["' + ORIGIN + '"]}').encode()),
+        }
+        seen_headers = []
+
+        def fake_request(url, *, method="GET", body=None, headers=None, timeout=10):
+            path = url[len(ORIGIN):]
+            seen_headers.append((path, dict(headers or {})))
+            if path == "/mcp":
+                authorization = (headers or {}).get("Authorization", "")
+                if authorization == "Bearer valid-synthetic-token":
+                    return 200, {}, b'{"result":{"tools":[]}}'
+                return 401, {"WWW-Authenticate": 'Bearer resource_metadata="x"'}, b""
+            if path == "/readyz" and (headers or {}).get("Origin") == GUIDE:
+                return 200, {"Cache-Control": "no-store", "Access-Control-Allow-Origin": GUIDE,
+                             "Vary": "Origin"}, b'{"status":"ready"}'
+            if path == "/readyz" and (headers or {}).get("Origin"):
+                return 200, {"Cache-Control": "no-store", "Vary": "Origin"}, b'{"status":"ready"}'
+            return response_map[path]
+
+        with patch.object(smoke, "request", side_effect=fake_request), patch.dict(
+                os.environ, {"SYNTHETIC_SMOKE_TOKEN": "valid-synthetic-token"}):
+            code, output = self.run_script(smoke, self.common_args() + [
+                "--apply", "--guide-origin", GUIDE,
+                "--bearer-token-env", "SYNTHETIC_SMOKE_TOKEN"])
+        self.assertEqual(code, 0, output)
+        self.assertIn("Smoke checks passed for " + ORIGIN, output)
+        self.assertNotIn("valid-synthetic-token", output)
+        self.assertTrue(any(headers.get("Origin") == GUIDE for _, headers in seen_headers))
+
+    def test_ci_workflow_preserves_check_names_and_runs_local_checks_only(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+        for required in ("name: Lint, types, tests and build", "name: Regression gate",
+                         "postgres:16-alpine", "POSTGRES_TEST_URL", "check_guide.py",
+                         "tests.integration.test_guide", "smoke_container.py",
+                         "docker build --platform linux/amd64"):
+            self.assertIn(required, workflow)
+        self.assertNotIn("gcloud", workflow)
+        self.assertNotIn("--apply", workflow)
+        self.assertNotIn("docker push", workflow)
 
 
 if __name__ == "__main__":

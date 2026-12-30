@@ -60,15 +60,15 @@ Environment: local macOS, Python 3.12.4, synthetic data only.
   scenario records human-timed marks and counts only; it makes no network
   requests. No HAR, URLs with queries, headers, payloads or screenshots are
   written.
-- `tests/unit/test_measure_onboarding.py`: 10 tests for validation, single
+- `tests/unit/test_measure_onboarding.py`: 11 tests for validation, single
   attempt, redirect handling, Render-style 200 HTML as invalid, challenge,
-  discovery, guide marker, manual OAuth marks and failure sanitization.
+  discovery, guide marker, manual OAuth marks, timeout and failure sanitization.
 - `tests/hosted/test_onboarding_baseline.py`: 6 tests freezing the existing
   email, Google, private and mounted-route contracts.
 
 ### Verification
 
-- `.venv/bin/python -m unittest tests.unit.test_measure_onboarding`: 10 passed.
+- `.venv/bin/python -m unittest tests.unit.test_measure_onboarding`: 11 passed.
 - `.venv/bin/python -m unittest tests.hosted.test_onboarding_baseline`: 6 passed.
 - `.venv/bin/python -m unittest discover -s tests -t .`: ran after M1 and
   recorded there for the combined tree.
@@ -404,9 +404,14 @@ run printed full nonsecret commands and no secret values.)
 
 ### Verification
 
-- `.venv/bin/python -m unittest discover -s tests/unit`: 102 passed.
+- `.venv/bin/python -m unittest discover -s tests/unit`: 105 passed.
 - `.venv/bin/python -m unittest discover -s tests -t .` with an ephemeral
-  Docker PostgreSQL 16 service in `POSTGRES_TEST_URL`: 224 passed, 0 skipped.
+  Docker PostgreSQL 16 service in `POSTGRES_TEST_URL`: 230 passed, 0 skipped.
+- Follow-up coverage added after the first pass: recovery handle preservation
+  and expiry, guide maximum-attempt/no-background-polling/copy-success/cancel
+  during backoff, bootstrap `--verify-only` CLI and invalid role, error-path
+  log canaries, mocked `--apply` paths for preflight/build/bootstrap/release/
+  rollback/smoke, CI check-name/workflow guards and measure timeout.
 - `.venv/bin/python scripts/build_guide.py --output /tmp/guide-check
   --google-origin https://pursuit-kit-public.onrender.com --email-origin
   https://pursuit-kit-email.run.app` then `scripts/check_guide.py --directory
