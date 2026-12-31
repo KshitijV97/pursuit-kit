@@ -186,6 +186,8 @@ Render until the operator runbooks below are approved and completed.
 - [M6 isolated email pilot](../deploy/cloud-run/m6-email-pilot.md)
 - [M7 Google cutover and rollback](../deploy/cloud-run/m7-google-cutover.md)
 
+New hosted services and their data [stay in India](../deploy/cloud-run/README.md#where-data-lives). Create every new Supabase project in **South Asia (Mumbai)**.
+
 Pending origins are placeholders until live verification: `P` is the Pages
 guide origin, `E` the isolated email Cloud Run origin and `G` the migrated
 Google Cloud Run origin. Do not switch public links from the Render hostname

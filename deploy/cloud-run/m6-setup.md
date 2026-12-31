@@ -15,7 +15,7 @@ Keep the account address, project ID and billing ID out of Git, issues and chat 
 Use a new project, so the pilot can be removed without touching anything else. Linking billing is required even when usage stays inside the free allowance.
 
 ```sh
-export PROJECT=YOUR-PROJECT-ID REGION=YOUR-REGION
+export PROJECT=YOUR-PROJECT-ID REGION=asia-south1
 gcloud projects create "$PROJECT"
 gcloud billing accounts list
 gcloud billing projects link "$PROJECT" --billing-account=YOUR-BILLING-ID
@@ -23,7 +23,7 @@ gcloud config set project "$PROJECT"
 gcloud services enable cloudresourcemanager.googleapis.com serviceusage.googleapis.com
 ```
 
-Choose the region closest to the Supabase project. Check [Cloud Run pricing](https://cloud.google.com/run/pricing) for that region first and record the date.
+Everything runs in Mumbai, `asia-south1`, because hosted data [must stay in India](README.md#where-data-lives). Check [Cloud Run pricing](https://cloud.google.com/run/pricing) first and record the date. The free allowance for compute and requests includes Mumbai, but the free data transfer allowance covers North America only, so expect a small charge for traffic.
 
 ## 2. Create the resources with OpenTofu
 
@@ -42,8 +42,8 @@ tofu output
 | --- | --- |
 | Artifact Registry repository | Holds release images. Keeps the 3 newest and deletes others after 30 days. |
 | Two service accounts | The web service and the one-time schema job have separate identities |
-| Four empty secrets | Each can be read by only one of those accounts |
-| Log exclusion | Cloud Run request logs are not stored, because their URLs can contain sign-in codes |
+| Four empty secrets | Stored only in Mumbai. Each can be read by only one of those accounts. |
+| App log bucket | Keeps app logs in Mumbai for 30 days instead of Google's global bucket. Request logs are not stored, because their URLs can contain sign-in codes. |
 | Budget alert | Emails billing admins at 20%, 50% and 100% of a small monthly amount. It does not stop spending. |
 
 `tofu output` prints `email_origin`, the address the service will have. The runbook calls it `E`. Cloud Run builds it from the service name, project number and region, so no placeholder service is needed. Confirm it after the private deploy.
@@ -52,7 +52,7 @@ OpenTofu keeps its state in this folder. Git ignores it. It holds resource names
 
 ## 3. Create the database logins
 
-In the new Supabase project, connect with `psql` as `postgres` through the **session pooler** and run:
+Create the Supabase project in **South Asia (Mumbai)**. You cannot change its region later. Then connect with `psql` as `postgres` through the **session pooler** and run:
 
 ```sql
 create role pursuit_provisioner login;

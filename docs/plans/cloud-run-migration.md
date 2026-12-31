@@ -174,7 +174,7 @@ Create `deploy/cloud-run/` with a short release guide and parameterized scripts 
 | Setting | Starting value or rule |
 | --- | --- |
 | Python process | One Uvicorn worker on `0.0.0.0:$PORT`, request-based billing, CPU throttled while idle |
-| Region | Supported region close to Supabase, after verifying free allowance and data residency |
+| Region | Mumbai (`asia-south1`), with Supabase in `ap-south-1`. [Hosted data stays in India](../../deploy/cloud-run/README.md#where-data-lives). |
 | Resources | 1 vCPU, 512 MiB to start, concurrency 4, 120-second request timeout |
 | Autoscaling | Minimum 0, maximum 2 per service initially. Include revision overlap in the DB budget. |
 | Public access | Allow unauthenticated transport on the web service only. App authentication still protects user routes and MCP. No IAM login page in front of OAuth. |

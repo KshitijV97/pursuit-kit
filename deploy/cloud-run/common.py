@@ -12,7 +12,8 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 ENVIRONMENT = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 PROJECT = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
-REGION = re.compile(r"[a-z]+-[a-z]+[0-9]+")
+# Hosted data stays in India: Mumbai or Delhi. infra/variables.tf has the same rule.
+REGION = re.compile(r"asia-south[12]")
 SERVICE = re.compile(r"[a-z][a-z0-9-]{0,48}")
 SHA = re.compile(r"[0-9a-f]{40}")
 SECRET_REF = re.compile(r"[a-z][a-z0-9-]{0,62}:[0-9]{1,10}")
@@ -128,7 +129,7 @@ def add_common(parser):
     parser.add_argument("--environment", required=True,
                         help="One explicit reviewed environment label")
     parser.add_argument("--project", default="", help="Google Cloud project ID")
-    parser.add_argument("--region", default="", help="Cloud Run region")
+    parser.add_argument("--region", default="", help="Indian Cloud Run region: asia-south1 or asia-south2")
     parser.add_argument("--service", default="", help="Cloud Run service name")
     parser.add_argument("--mode", choices=("email", "google"), default="",
                         help="Service mode; one service per mode")
@@ -150,7 +151,7 @@ def resolve_target(args):
         "project": lambda value: require(value, "project", PROJECT,
                                          "Set --project to a Google Cloud project ID."),
         "region": lambda value: require(value, "region", REGION,
-                                        "Set --region to a supported Cloud Run region."),
+                                        "Set --region to an Indian region: asia-south1 (Mumbai) or asia-south2 (Delhi)."),
         "service": lambda value: require(value, "service", SERVICE,
                                          "Set --service to a Cloud Run service name."),
         "mode": validate_mode,

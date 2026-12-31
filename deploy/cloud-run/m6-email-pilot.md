@@ -8,7 +8,8 @@ Status: operator runbook. Nothing here has been executed. Do not run any
 - [ ] Chosen track (A or B), billing exposure, Cloud/Cloudflare/Supabase free
       allowances, current consumption, region, tax and overage behavior recorded
       with source links and dates.
-- [ ] Isolated Google Cloud project and region chosen. Confirm no shared quota
+- [ ] Isolated Google Cloud project created, with everything in Mumbai
+      ([where data lives](README.md#where-data-lives)). Confirm no shared quota
       surprises and Artifact Registry retention/budget notifications configured.
 - [ ] Supabase free-project slot available for the **new, separate** email
       project. Never reuse a private or Google project to fit a quota. If no slot
@@ -24,7 +25,8 @@ Status: operator runbook. Nothing here has been executed. Do not run any
 
 1. Finish the [Google Cloud setup](m6-setup.md). Record `email_origin` from
    `tofu output` as `E`. Do not use a tagged revision URL.
-2. Create the separate Supabase email project. Record region and project ref.
+2. Create the separate Supabase email project in **South Asia (Mumbai)**,
+   `ap-south-1`. Record its project ref.
    Use an **ES256 or RS256** signing key. Turn off anonymous sign-in, manual
    identity linking and Supabase's own OAuth server. Keep signups **off** during
    setup.
@@ -37,7 +39,7 @@ Status: operator runbook. Nothing here has been executed. Do not run any
 4. Use the Supabase **Session pooler** connection string with verified TLS.
    Confirm the CA file inside the image is the expected one. Keep database
    credentials out of arguments and logs.
-5. Configure custom SMTP inside Supabase: verified sender, SPF/DKIM, low initial
+5. Configure custom SMTP inside Supabase: provider with an Indian region, verified sender, SPF/DKIM, low initial
    limits, and **link rewriting disabled** so the Mac harness can parse callback
    URLs. Enable password recovery only after testing the exact callback and
    revocation path.

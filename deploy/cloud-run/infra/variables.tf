@@ -4,8 +4,14 @@ variable "project" {
 }
 
 variable "region" {
-  description = "Cloud Run and Artifact Registry region, close to the Supabase project."
+  description = "Indian region for the service, images, secrets and app logs."
   type        = string
+  default     = "asia-south1"
+
+  validation {
+    condition     = contains(["asia-south1", "asia-south2"], var.region)
+    error_message = "Use an Indian region: asia-south1 (Mumbai) or asia-south2 (Delhi)."
+  }
 }
 
 variable "billing_account" {

@@ -9,7 +9,7 @@ mock_provider "google" {
 
 variables {
   project         = "pursuit-kit-test"
-  region          = "us-east1"
+  region          = "asia-south1"
   billing_account = "000000-000000-000000"
 }
 
@@ -40,7 +40,33 @@ run "identities_and_origin" {
   }
 
   assert {
-    condition     = output.email_origin == "https://pursuit-kit-email-123456789012.us-east1.run.app"
+    condition     = output.email_origin == "https://pursuit-kit-email-123456789012.asia-south1.run.app"
     error_message = "The predicted origin does not match Cloud Run's documented format."
   }
+  assert {
+    condition = alltrue([
+      for secret in google_secret_manager_secret.app :
+      secret.replication[0].user_managed[0].replicas[0].location == "asia-south1"
+    ])
+    error_message = "Secret values must stay in the Indian region."
+  }
+
+  assert {
+    condition = (
+      google_logging_project_bucket_config.app.location == "asia-south1" &&
+      strcontains(google_logging_project_sink.app.filter, "NOT log_id(\"run.googleapis.com/requests\")") &&
+      !strcontains(google_logging_project_exclusion.app.filter, "NOT")
+    )
+    error_message = "App logs must stay in India, without request URLs or a global copy."
+  }
+}
+
+run "other_regions_are_refused" {
+  command = plan
+
+  variables {
+    region = "us-east1"
+  }
+
+  expect_failures = [var.region]
 }

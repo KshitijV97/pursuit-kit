@@ -35,6 +35,26 @@ remains on Render until the M6 and M7 runbooks are approved and completed.
 | `m6-email-pilot.md` | Isolated email pilot runbook |
 | `m7-google-cutover.md` | Existing Google workspace cutover and rollback runbook |
 
+## Where data lives
+
+Hosted data must stay in India.
+
+| Part | Location | How |
+| --- | --- | --- |
+| Web service, schema job and images | Mumbai | The scripts and [`infra/`](infra/variables.tf) refuse regions outside India |
+| Secret values | Mumbai | Replicated to that region only |
+| App logs | Mumbai | A regional log bucket. Request URLs are not stored. |
+| Accounts, resumes and sign-ins | Mumbai | Create Supabase projects in **South Asia (Mumbai)**, `ap-south-1`. The region [cannot be changed later](https://supabase.com/docs/guides/platform/regions). |
+| Confirmation emails | Depends on the sender | Choose an email provider with an Indian region |
+
+Three things cannot be limited to India:
+
+- **Setup guide:** Cloudflare Pages serves it worldwide. It has no accounts or user data.
+- **Google's admin audit logs:** Google keeps these in a [global bucket](https://docs.cloud.google.com/logging/docs/regionalized-logs). They record changes to the project, not resumes.
+- **The current Render service:** Render has [no Indian region](https://render.com/docs/regions). It stays outside India until the [M7 cutover](m7-google-cutover.md).
+
+AI clients also process what a user sends them under their own terms.
+
 ## Non-secret environment file
 
 Create a reviewed YAML file outside Git for each service. Only these keys are
@@ -82,7 +102,7 @@ Secret Manager.
 | Resources | 1 vCPU, 512 MiB, concurrency 4, request timeout 120s |
 | Autoscaling | Minimum 0, maximum 2 per service; include revision overlap in the DB budget |
 | Database | Runtime pool 2 + overflow 1, pool wait 3s, connect timeout 5s. Two instances × 3 = 6 connections per revision; two overlapping revisions = 12 before headroom |
-| Region | Chosen near Supabase after checking latency, free allowance, tax and data residency |
+| Region | `asia-south1` (Mumbai). `asia-south2` (Delhi) also works but costs more. The scripts and OpenTofu refuse every other region. |
 | Public access | Unauthenticated transport on the web service only; app auth protects routes and MCP. No IAM login page in front of OAuth |
 
 ## Dry-run examples
@@ -91,38 +111,38 @@ Secret Manager.
 SHA="$(git rev-parse HEAD)"
 python deploy/cloud-run/preflight.py \
   --environment email-staging --project YOUR-PROJECT \
-  --region YOUR-REGION --service pursuit-kit-email --mode email \
+  --region asia-south1 --service pursuit-kit-email --mode email \
   --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
   --nonsecret-env /secure/reviewed-email-env.yaml \
-  --image northamerica-northeast1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX
+  --image asia-south1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX
 
 python deploy/cloud-run/build.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app
 
 python deploy/cloud-run/bootstrap.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
-  --image northamerica-northeast1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
+  --image asia-south1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
   --bootstrap-account pursuit-bootstrap@YOUR-PROJECT.iam.gserviceaccount.com \
   --runtime-role pursuit_app --db-secret pursuit-email-db-admin:1
 
 python deploy/cloud-run/release.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
-  --image northamerica-northeast1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
+  --image asia-south1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
   --nonsecret-env /secure/reviewed-email-env.yaml \
   --runtime-account pursuit-runtime@YOUR-PROJECT.iam.gserviceaccount.com \
   --db-secret pursuit-email-db:3 --supabase-secret pursuit-email-supabase:2 \
   --cookie-secret pursuit-email-cookie:4
 
 python deploy/cloud-run/smoke.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
   --guide-origin https://YOUR-GUIDE.pages.dev
 
 python deploy/cloud-run/rollback.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
   --previous-revision pursuit-kit-email-00001-abc
 ```

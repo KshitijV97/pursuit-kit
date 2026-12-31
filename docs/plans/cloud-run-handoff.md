@@ -51,8 +51,8 @@ Before running any `--apply` command, stop and get operator confirmation for the
 M6 gate. Claude Code may prepare local files and dry runs, but the following are
 human/operator inputs:
 
-- Billing approval and budget alert setup, chosen Google Cloud project and region,
-  tax/data-residency decision, Cloudflare Pages account/domain origin `P`, and
+- Billing approval and budget alert setup, chosen Google Cloud project in Mumbai,
+  tax decision, Cloudflare Pages account/domain origin `P`, and
   confirmation of free-allowance/current-usage numbers with sources and dates.
 - An available Supabase Free project slot for the **separate** email project,
   project URL/ref, database roles (provisioner vs least-privilege runtime), and
@@ -100,7 +100,7 @@ arguments, env YAML, shell history or Git; only pinned references such as
 ```sh
 SHA="$(git rev-parse HEAD)"
 python deploy/cloud-run/preflight.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin "$E" \
   --nonsecret-env /secure/reviewed-email-env.yaml --image "$IMAGE_DIGEST"
 ```

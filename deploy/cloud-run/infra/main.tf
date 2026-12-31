@@ -76,8 +76,13 @@ resource "google_secret_manager_secret" "app" {
   for_each  = local.secrets
   secret_id = each.key
 
+  # Automatic replication would copy values outside India.
   replication {
-    auto {}
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
   }
 
   depends_on = [google_project_service.api]
@@ -90,12 +95,33 @@ resource "google_secret_manager_secret_iam_member" "reader" {
   member    = each.value
 }
 
-# Request URLs can hold sign-in codes and download links, so never store them.
-resource "google_logging_project_exclusion" "requests" {
-  name        = "pursuit-cloud-run-requests"
-  description = "Drop Cloud Run request logs, whose URLs can contain sign-in codes"
-  filter      = "resource.type=\"cloud_run_revision\" AND log_id(\"run.googleapis.com/requests\")"
-  depends_on  = [google_project_service.api]
+# Google's default log bucket is global, so app logs go to a bucket in India instead.
+# Request URLs can hold sign-in codes and download links, so those are never stored.
+locals {
+  app_logs = "resource.type=(\"cloud_run_revision\" OR \"cloud_run_job\")"
+}
+
+resource "google_logging_project_bucket_config" "app" {
+  project        = var.project
+  location       = var.region
+  bucket_id      = "pursuit-app"
+  retention_days = 30
+  description    = "Pursuit Kit app logs, kept in India"
+  depends_on     = [google_project_service.api]
+}
+
+resource "google_logging_project_sink" "app" {
+  name                   = "pursuit-app"
+  destination            = "logging.googleapis.com/${google_logging_project_bucket_config.app.id}"
+  filter                 = "${local.app_logs} AND NOT log_id(\"run.googleapis.com/requests\")"
+  unique_writer_identity = true
+}
+
+resource "google_logging_project_exclusion" "app" {
+  name        = "pursuit-app"
+  description = "Keep Cloud Run logs out of the global default bucket"
+  filter      = local.app_logs
+  depends_on  = [google_logging_project_sink.app]
 }
 
 resource "google_billing_budget" "pilot" {

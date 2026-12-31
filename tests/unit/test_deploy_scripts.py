@@ -25,7 +25,7 @@ sys.path.pop(0)
 ORIGIN = "https://pursuit-kit-email.run.app"
 GUIDE = "https://pursuit-kit-guide.pages.dev"
 SUPABASE = "https://demo-project.supabase.co"
-DIGEST = ("northamerica-northeast1-docker.pkg.dev/pursuit-kit-test/pursuit/"
+DIGEST = ("asia-south1-docker.pkg.dev/pursuit-kit-test/pursuit/"
           "pursuit-kit@sha256:" + "a" * 64)
 ENV_TEXT = f"""# reviewed nonsecret release environment
 PUBLIC_URL: {ORIGIN}
@@ -48,7 +48,7 @@ class DeployScripts(unittest.TestCase):
     def common_args(self, **overrides):
         values = {
             "environment": "email-staging", "project": "pursuit-kit-test",
-            "region": "northamerica-northeast1", "service": "pursuit-kit-email",
+            "region": "asia-south1", "service": "pursuit-kit-email",
             "mode": "email", "sha": self.head, "expected-origin": ORIGIN,
         }
         values.update(overrides)
@@ -108,7 +108,7 @@ class DeployScripts(unittest.TestCase):
             "--nonsecret-env", str(self.env_file), "--image", DIGEST])
         self.assertEqual(code, 0, output)
         self.assertIn("pursuit-kit-email", output)
-        self.assertIn("northamerica-northeast1", output)
+        self.assertIn("asia-south1", output)
         self.assertIn("nonsecret environment file validated: yes", output)
         self.assertIn("Dockerfile python base pinned by digest: yes", output)
 
@@ -373,7 +373,7 @@ class DeployScripts(unittest.TestCase):
         self.assertIn("identity token environment variable is not set", output)
 
     def test_push_reports_only_the_registry_digest(self):
-        repository = "northamerica-northeast1-docker.pkg.dev/pursuit-kit-test/pursuit/pursuit-kit"
+        repository = "asia-south1-docker.pkg.dev/pursuit-kit-test/pursuit/pursuit-kit"
         args = self.common_args() + ["--push", repository]
         with patch.object(build, "run_checked") as runner:
             code, output = self.run_script(build, args)
@@ -381,7 +381,7 @@ class DeployScripts(unittest.TestCase):
         self.assertIn("docker push " + repository, output)
         runner.assert_not_called()
         for bad in (repository + ":latest", repository.replace("pursuit-kit-test", "other-project"),
-                    repository.replace("northamerica-northeast1", "us-east1")):
+                    repository.replace("asia-south1", "asia-south2")):
             code, output = self.run_script(build, self.common_args() + ["--push", bad])
             self.assertEqual(code, 2, output)
 
@@ -401,6 +401,14 @@ class DeployScripts(unittest.TestCase):
             self.assertEqual(code, expected, output)
             self.assertEqual([call.args[0][1] for call in runner.call_args_list], ["tag", "push"])
         self.assertNotIn("Release image", output)
+
+    def test_only_indian_regions_are_accepted(self):
+        for region, expected in (("asia-south1", 0), ("asia-south2", 0), ("us-east1", 2),
+                                 ("asia-southeast1", 2), ("northamerica-northeast1", 2)):
+            with self.subTest(region=region):
+                code, output = self.run_script(rollback, self.common_args(region=region))
+                self.assertEqual(code, expected, output)
+        self.assertIn("Indian region", output)
 
     def test_failed_cloud_commands_report_an_error(self):
         failure = subprocess.CalledProcessError(1, ["gcloud"])

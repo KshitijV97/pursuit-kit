@@ -16,6 +16,11 @@ has been created or changed. M6/M7 remain operator-gated. See the
 [Claude Code handoff](cloud-run-handoff.md) for the exact continuation state and
 required approvals.
 
+**2026-12-31: Indian regions only, chosen by the owner.** Cloud Run, images,
+secrets, app logs and Supabase use Mumbai. The scripts and OpenTofu refuse other
+regions. Earlier dry runs below show an old example region. See
+[where data lives](../../deploy/cloud-run/README.md#where-data-lives).
+
 ## Status
 
 | Stage | Local implementation | Staging | Live | Next action |
