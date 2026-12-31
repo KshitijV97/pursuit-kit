@@ -7,9 +7,13 @@ payloads and raw exception text never enter these records.
 import json
 import logging
 import os
+from pathlib import Path
 import re
 import secrets
 from time import monotonic
+import traceback
+
+ROOT = Path(__file__).resolve().parents[1]
 
 EVENT_LOGGER = "pursuit.events"
 OPERATION = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -17,7 +21,7 @@ REVISION = re.compile(r"[A-Za-z0-9._-]{1,64}")
 CORRELATION = re.compile(r"[0-9a-f]{16}")
 NOISY_LOGGERS = ("httpx", "httpcore", "mcp", "uvicorn.access", "uvicorn.error", "starlette")
 PREFIXES = (
-    ("/healthz", "health"), ("/readyz", "readiness"), ("/.well-known/", "discovery"),
+    ("/health", "health"), ("/ready", "readiness"), ("/.well-known/", "discovery"),
     ("/mcp", "mcp"), ("/register", "oauth_register"), ("/authorize", "oauth_authorize"),
     ("/token", "oauth_token"), ("/revoke", "oauth_revoke"), ("/connect", "connect"),
     ("/sign-in", "sign_in"), ("/sign-up", "sign_up"), ("/authenticator", "authenticator"),
@@ -35,6 +39,28 @@ class AllowlistFilter(logging.Filter):
 
     def filter(self, record):
         return getattr(record, "pursuit_safe", False) or record.name == "hosted.identity"
+
+
+class RedactExceptions(logging.Filter):
+    """Replace exception text and tracebacks with the exception type and code location.
+
+    Exception messages can contain query parameters, tokens or career data, so
+    the server's own error logger must never print them.
+    """
+
+    def filter(self, record):
+        if not record.exc_info and not record.exc_text:
+            return True
+        kind, _, trace = record.exc_info if isinstance(record.exc_info, tuple) else (None, None, None)
+        frames = traceback.extract_tb(trace) if trace else []
+        # Prefer our own code over the library frame that finally raised.
+        own = [frame for frame in frames if Path(frame.filename).is_relative_to(ROOT)
+               and "site-packages" not in Path(frame.filename).parts]
+        frame = (own or frames or [None])[-1]
+        place = f"{Path(frame.filename).name}:{frame.lineno}" if frame else "unknown"
+        record.msg = f"Unhandled exception type={kind.__name__ if kind else 'unknown'} at={place}"
+        record.args, record.exc_info, record.exc_text, record.stack_info = (), None, None, None
+        return True
 
 
 def latency_bucket(milliseconds):
@@ -94,6 +120,11 @@ def configure_logging():
         for handler in logger.handlers:
             if not any(isinstance(item, AllowlistFilter) for item in handler.filters):
                 handler.addFilter(AllowlistFilter())
+    # Uvicorn's own handler prints unhandled exceptions and does not reach the root logger.
+    for name in ("uvicorn", "uvicorn.error"):
+        for handler in logging.getLogger(name).handlers:
+            if not any(isinstance(item, RedactExceptions) for item in handler.filters):
+                handler.addFilter(RedactExceptions())
     root = logging.getLogger()
     for handler in root.handlers:
         if not any(isinstance(item, AllowlistFilter) for item in handler.filters):

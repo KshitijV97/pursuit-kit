@@ -25,7 +25,7 @@ sys.path.pop(0)
 ORIGIN = "https://pursuit-kit-email.run.app"
 GUIDE = "https://pursuit-kit-guide.pages.dev"
 SUPABASE = "https://demo-project.supabase.co"
-DIGEST = ("northamerica-northeast1-docker.pkg.dev/pursuit-kit-test/pursuit/"
+DIGEST = ("asia-south1-docker.pkg.dev/pursuit-kit-test/pursuit/"
           "pursuit-kit@sha256:" + "a" * 64)
 ENV_TEXT = f"""# reviewed nonsecret release environment
 PUBLIC_URL: {ORIGIN}
@@ -48,7 +48,7 @@ class DeployScripts(unittest.TestCase):
     def common_args(self, **overrides):
         values = {
             "environment": "email-staging", "project": "pursuit-kit-test",
-            "region": "northamerica-northeast1", "service": "pursuit-kit-email",
+            "region": "asia-south1", "service": "pursuit-kit-email",
             "mode": "email", "sha": self.head, "expected-origin": ORIGIN,
         }
         values.update(overrides)
@@ -108,7 +108,7 @@ class DeployScripts(unittest.TestCase):
             "--nonsecret-env", str(self.env_file), "--image", DIGEST])
         self.assertEqual(code, 0, output)
         self.assertIn("pursuit-kit-email", output)
-        self.assertIn("northamerica-northeast1", output)
+        self.assertIn("asia-south1", output)
         self.assertIn("nonsecret environment file validated: yes", output)
         self.assertIn("Dockerfile python base pinned by digest: yes", output)
 
@@ -157,8 +157,8 @@ class DeployScripts(unittest.TestCase):
         self.assertIn("--to-revisions pursuit-kit-email-00001-abc=100", output)
         code, output = self.run_script(smoke, self.common_args() + ["--guide-origin", GUIDE])
         self.assertEqual(code, 0, output)
-        self.assertIn("/healthz", output)
-        self.assertIn("/readyz", output)
+        self.assertIn("/health", output)
+        self.assertIn("/ready", output)
         self.assertIn("/mcp", output)
         self.assertIn("Origin " + GUIDE, output)
 
@@ -314,8 +314,8 @@ class DeployScripts(unittest.TestCase):
         self.assertIn("clean Git working tree", output)
 
         response_map = {
-            "/healthz": (200, {"Cache-Control": "no-store"}, b'{"status":"alive"}'),
-            "/readyz": (200, {"Cache-Control": "no-store"}, b'{"status":"ready"}'),
+            "/health": (200, {"Cache-Control": "no-store"}, b'{"status":"alive"}'),
+            "/ready": (200, {"Cache-Control": "no-store"}, b'{"status":"ready"}'),
             "/.well-known/oauth-authorization-server": (200, {}, (
                 '{"issuer":"' + ORIGIN + '","authorization_endpoint":"' + ORIGIN +
                 '/authorize","token_endpoint":"' + ORIGIN + '/token","registration_endpoint":"' +
@@ -335,10 +335,10 @@ class DeployScripts(unittest.TestCase):
                 if authorization == "Bearer valid-synthetic-token":
                     return 200, {}, b'{"result":{"tools":[]}}'
                 return 401, {"WWW-Authenticate": 'Bearer resource_metadata="x"'}, b""
-            if path == "/readyz" and (headers or {}).get("Origin") == GUIDE:
+            if path == "/ready" and (headers or {}).get("Origin") == GUIDE:
                 return 200, {"Cache-Control": "no-store", "Access-Control-Allow-Origin": GUIDE,
                              "Vary": "Origin"}, b'{"status":"ready"}'
-            if path == "/readyz" and (headers or {}).get("Origin"):
+            if path == "/ready" and (headers or {}).get("Origin"):
                 return 200, {"Cache-Control": "no-store", "Vary": "Origin"}, b'{"status":"ready"}'
             return response_map[path]
 
@@ -351,6 +351,77 @@ class DeployScripts(unittest.TestCase):
         self.assertIn("Smoke checks passed for " + ORIGIN, output)
         self.assertNotIn("valid-synthetic-token", output)
         self.assertTrue(any(headers.get("Origin") == GUIDE for _, headers in seen_headers))
+
+    def test_private_smoke_keeps_the_app_authorization_header(self):
+        seen = []
+
+        def fake_request(url, *, method="GET", body=None, headers=None, timeout=10):
+            seen.append(dict(headers or {}))
+            return 503, {}, b"{}"
+
+        args = self.common_args() + ["--apply", "--identity-token-env", "SYNTHETIC_IDENTITY"]
+        with patch.object(smoke, "request", side_effect=fake_request), patch.dict(
+                os.environ, {"SYNTHETIC_IDENTITY": "synthetic-identity"}):
+            code, output = self.run_script(smoke, args)
+        self.assertEqual(code, 2, output)
+        self.assertEqual(seen, [{"X-Serverless-Authorization": "Bearer synthetic-identity"}])
+        self.assertNotIn("synthetic-identity", output)
+        with patch.dict(os.environ):
+            os.environ.pop("SYNTHETIC_IDENTITY", None)
+            code, output = self.run_script(smoke, args)
+        self.assertEqual(code, 2, output)
+        self.assertIn("identity token environment variable is not set", output)
+
+    def test_push_reports_only_the_registry_digest(self):
+        repository = "asia-south1-docker.pkg.dev/pursuit-kit-test/pursuit/pursuit-kit"
+        args = self.common_args() + ["--push", repository]
+        with patch.object(build, "run_checked") as runner:
+            code, output = self.run_script(build, args)
+        self.assertEqual(code, 0, output)
+        self.assertIn("docker push " + repository, output)
+        runner.assert_not_called()
+        for bad in (repository + ":latest", repository.replace("pursuit-kit-test", "other-project"),
+                    repository.replace("asia-south1", "asia-south2")):
+            code, output = self.run_script(build, self.common_args() + ["--push", bad])
+            self.assertEqual(code, 2, output)
+
+        real_run = subprocess.run
+
+        def inspect(result):
+            return lambda command, *args, **kwargs: (
+                SimpleNamespace(stdout=result, returncode=0) if command[0] == "docker"
+                else real_run(command, *args, **kwargs))
+
+        digest = repository + "@sha256:" + "b" * 64
+        for result, expected in ((digest + "\n", 0), ("\n", 2)):
+            with patch.object(build, "git_dirty", return_value=False), \
+                    patch.object(build, "run_checked") as runner, \
+                    patch.object(build.subprocess, "run", side_effect=inspect(result)):
+                code, output = self.run_script(build, args + ["--apply"])
+            self.assertEqual(code, expected, output)
+            self.assertEqual([call.args[0][1] for call in runner.call_args_list], ["tag", "push"])
+        self.assertNotIn("Release image", output)
+
+    def test_only_indian_regions_are_accepted(self):
+        for region, expected in (("asia-south1", 0), ("asia-south2", 0), ("us-east1", 2),
+                                 ("asia-southeast1", 2), ("northamerica-northeast1", 2)):
+            with self.subTest(region=region):
+                code, output = self.run_script(rollback, self.common_args(region=region))
+                self.assertEqual(code, expected, output)
+        self.assertIn("Indian region", output)
+
+    def test_failed_cloud_commands_report_an_error(self):
+        failure = subprocess.CalledProcessError(1, ["gcloud"])
+        with patch.object(rollback, "run_checked", side_effect=failure):
+            code, output = self.run_script(rollback, self.common_args() + [
+                "--apply", "--previous-revision", "pursuit-kit-email-00001-abc"])
+        self.assertEqual(code, 2, output)
+        with patch.object(bootstrap, "run_checked", side_effect=failure):
+            code, output = self.run_script(bootstrap, self.common_args() + [
+                "--apply", "--image", DIGEST, "--runtime-role", "pursuit_app",
+                "--db-secret", "pursuit-email-db-admin:1",
+                "--bootstrap-account", "pursuit-bootstrap@pursuit-kit-test.iam.gserviceaccount.com"])
+        self.assertEqual(code, 2, output)
 
     def test_ci_workflow_preserves_check_names_and_runs_local_checks_only(self):
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()

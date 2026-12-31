@@ -6,19 +6,19 @@ import os
 import unittest
 from unittest.mock import patch
 
-from hosted.logs import (AllowlistFilter, EVENT_LOGGER, configure_logging, emit_event,
+from hosted.logs import (AllowlistFilter, RedactExceptions, EVENT_LOGGER, configure_logging, emit_event,
                          latency_bucket, operation_for_path)
 
 
 class EventLogging(unittest.TestCase):
     def test_event_fields_are_allowlisted_and_sanitized(self):
         with self.assertLogs(EVENT_LOGGER, level="INFO") as logs:
-            emit_event("readyz", status=503, duration_ms=35.2, revision="rev-12",
+            emit_event("ready", status=503, duration_ms=35.2, revision="rev-12",
                        correlation_id="0123456789abcdef")
         record = json.loads(logs.output[0].split(":", 2)[2])
         self.assertEqual(set(record), {"operation", "status_class", "latency_bucket",
                                        "revision", "correlation_id"})
-        self.assertEqual(record["operation"], "readyz")
+        self.assertEqual(record["operation"], "ready")
         self.assertEqual(record["status_class"], "5xx")
         self.assertEqual(record["latency_bucket"], "<50ms")
         self.assertEqual(record["revision"], "rev-12")
@@ -52,7 +52,7 @@ class EventLogging(unittest.TestCase):
 
     def test_operation_mapping_never_uses_path_parameters(self):
         self.assertEqual(operation_for_path("/"), "home")
-        self.assertEqual(operation_for_path("/readyz"), "readiness")
+        self.assertEqual(operation_for_path("/ready"), "readiness")
         self.assertEqual(operation_for_path("/runs/secret-run-id"), "resume_review")
         self.assertEqual(operation_for_path("/download/canary-ticket"), "download")
         self.assertEqual(operation_for_path("/plugins/codex.zip"), "plugin")
@@ -77,6 +77,28 @@ class EventLogging(unittest.TestCase):
             self.assertTrue(handler.filter(record))
         finally:
             logger.removeHandler(handler)
+
+    def test_server_error_log_drops_exception_text_and_traceback(self):
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        logger = logging.getLogger("uvicorn")
+        logger.addHandler(handler)
+        try:
+            configure_logging()
+            configure_logging()
+            self.assertEqual([type(item) for item in handler.filters], [RedactExceptions])
+            logger.error("Started normally")
+            try:
+                raise RuntimeError("canary-exception?code=canary-code")
+            except RuntimeError:
+                logging.getLogger("uvicorn.error").error("Exception in ASGI application\n", exc_info=True)
+        finally:
+            logger.removeHandler(handler)
+        output = stream.getvalue()
+        self.assertIn("Started normally", output)
+        self.assertRegex(output, r"Unhandled exception type=RuntimeError at=test_logs\.py:\d+")
+        self.assertNotIn("canary", output)
+        self.assertNotIn("Traceback", output)
 
     def test_configure_logging_calms_noisy_loggers(self):
         configure_logging()

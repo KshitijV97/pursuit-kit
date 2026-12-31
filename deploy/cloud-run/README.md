@@ -25,13 +25,35 @@ remains on Render until the M6 and M7 runbooks are approved and completed.
 | Script | Purpose |
 | --- | --- |
 | `preflight.py` | Validate local inputs, Dockerfile pin, `.dockerignore`, environment file and tool availability |
-| `build.py` | Build the `linux/amd64` image locally from the allowlisted context and record its digest |
+| `infra/` | OpenTofu configuration for the registry, identities, empty secrets, log exclusion and budget alert. See [the setup guide](m6-setup.md). |
+| `build.py` | Build the `linux/amd64` image locally. After the container smoke check, `--push` publishes it and prints the registry digest to deploy. |
 | `bootstrap.py` | Plan/run the one-time isolated `python -m hosted.bootstrap` Cloud Run job |
 | `release.py` | Plan/run the serverless service deploy with pinned secrets and nonsecret env YAML |
-| `smoke.py` | External HTTPS smoke checks for health, readiness, discovery, MCP challenge and optional CORS/bearer checks |
+| `smoke.py` | External HTTPS smoke checks for health, readiness, discovery, MCP challenge and optional CORS/bearer checks. `--identity-token-env` checks a service that is still private. |
 | `rollback.py` | Same-origin traffic rollback to a known-good revision |
+| `m6-setup.md` | One-time Google Cloud setup for the pilot |
 | `m6-email-pilot.md` | Isolated email pilot runbook |
 | `m7-google-cutover.md` | Existing Google workspace cutover and rollback runbook |
+
+## Where data lives
+
+Hosted data must stay in India.
+
+| Part | Location | How |
+| --- | --- | --- |
+| Web service, schema job and images | Mumbai | The scripts and [`infra/`](infra/variables.tf) refuse regions outside India |
+| Secret values | Mumbai | Replicated to that region only |
+| App logs | Mumbai | A regional log bucket. Request URLs are not stored. |
+| Accounts, resumes and sign-ins | Mumbai | Create Supabase projects in **South Asia (Mumbai)**, `ap-south-1`. The region [cannot be changed later](https://supabase.com/docs/guides/platform/regions). |
+| Confirmation emails | Depends on the sender | Choose an email provider with an Indian region |
+
+Three things cannot be limited to India:
+
+- **Setup guide:** Cloudflare Pages serves it worldwide. It has no accounts or user data.
+- **Google's admin audit logs:** Google keeps these in a [global bucket](https://docs.cloud.google.com/logging/docs/regionalized-logs). They record changes to the project, not resumes.
+- **The current Render service:** Render has [no Indian region](https://render.com/docs/regions). It stays outside India until the [M7 cutover](m7-google-cutover.md).
+
+AI clients also process what a user sends them under their own terms.
 
 ## Non-secret environment file
 
@@ -57,7 +79,8 @@ Secret Manager.
 
 ## Identity and secret separation
 
-- **Bootstrap identity:** DDL provisioner only. Use it once with
+- **Bootstrap identity:** DDL provisioner only, with its own secret
+  (`pursuit-email-db-admin`) that the runtime identity cannot read. Use it once with
   `bootstrap.py`; grant DDL to no runtime identity.
 - **Runtime identity:** least-privilege Cloud Run service account with secret
   access only for this service's three pinned Secret Manager references and a
@@ -79,7 +102,7 @@ Secret Manager.
 | Resources | 1 vCPU, 512 MiB, concurrency 4, request timeout 120s |
 | Autoscaling | Minimum 0, maximum 2 per service; include revision overlap in the DB budget |
 | Database | Runtime pool 2 + overflow 1, pool wait 3s, connect timeout 5s. Two instances × 3 = 6 connections per revision; two overlapping revisions = 12 before headroom |
-| Region | Chosen near Supabase after checking latency, free allowance, tax and data residency |
+| Region | `asia-south1` (Mumbai). `asia-south2` (Delhi) also works but costs more. The scripts and OpenTofu refuse every other region. |
 | Public access | Unauthenticated transport on the web service only; app auth protects routes and MCP. No IAM login page in front of OAuth |
 
 ## Dry-run examples
@@ -88,41 +111,44 @@ Secret Manager.
 SHA="$(git rev-parse HEAD)"
 python deploy/cloud-run/preflight.py \
   --environment email-staging --project YOUR-PROJECT \
-  --region YOUR-REGION --service pursuit-kit-email --mode email \
+  --region asia-south1 --service pursuit-kit-email --mode email \
   --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
   --nonsecret-env /secure/reviewed-email-env.yaml \
-  --image northamerica-northeast1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX
+  --image asia-south1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX
 
 python deploy/cloud-run/build.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app
 
 python deploy/cloud-run/bootstrap.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
-  --image northamerica-northeast1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
+  --image asia-south1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
   --bootstrap-account pursuit-bootstrap@YOUR-PROJECT.iam.gserviceaccount.com \
-  --runtime-role pursuit_app --db-secret pursuit-email-db:3
+  --runtime-role pursuit_app --db-secret pursuit-email-db-admin:1
 
 python deploy/cloud-run/release.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
-  --image northamerica-northeast1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
+  --image asia-south1-docker.pkg.dev/YOUR-PROJECT/pursuit/pursuit-kit@sha256:REPLACE_WITH_64_HEX \
   --nonsecret-env /secure/reviewed-email-env.yaml \
   --runtime-account pursuit-runtime@YOUR-PROJECT.iam.gserviceaccount.com \
   --db-secret pursuit-email-db:3 --supabase-secret pursuit-email-supabase:2 \
   --cookie-secret pursuit-email-cookie:4
 
 python deploy/cloud-run/smoke.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
   --guide-origin https://YOUR-GUIDE.pages.dev
 
 python deploy/cloud-run/rollback.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin https://YOUR-EMAIL-SERVICE.run.app \
   --previous-revision pursuit-kit-email-00001-abc
 ```
+
+To publish a smoke-tested image, repeat the `build.py` command with
+`--push "$(tofu -chdir=deploy/cloud-run/infra output -raw image_repository)"`.
 
 Add `--apply` only after every operator gate passes and the dry-run output is
 reviewed. Confirm flag spellings against the installed `gcloud` before apply.
@@ -134,15 +160,19 @@ invocation.
 
 ## First-deploy origin discovery
 
-Reserve the Pages origin `P` before users rely on it. Deploy a private,
-secret-free placeholder service first to obtain the stable Cloud Run URL:
+Reserve the Pages origin `P` before users rely on it. Cloud Run's
+[predictable URL](https://docs.cloud.google.com/run/docs/triggering/https-request)
+is `https://SERVICE-PROJECT_NUMBER.REGION.run.app`, so `tofu output email_origin`
+gives `E` before anything is deployed. After the private deploy, check that it
+is listed for the service:
 
 ```sh
 gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" \
-  --format 'value(status.url)'
+  --format 'value(metadata.annotations["run.googleapis.com/urls"])'
 ```
 
-Confirm HTTPS, region and hostname. Set that exact origin as `PUBLIC_URL` and
+Cloud Run also assigns a second, random hostname. The app rejects it, because it
+only accepts the host in `PUBLIC_URL`. Confirm HTTPS, region and hostname. Set that exact origin as `PUBLIC_URL` and
 `--expected-origin` for the real revision. Never register a tagged revision URL
 as the production issuer. Set the Cloudflare Pages production origin as
 `GUIDE_ORIGIN` before allowing its readiness check.
@@ -156,11 +186,15 @@ as the production issuer. Set the Cloudflare Pages production origin as
   sinks, including exported sinks, before storage. A sink exclusion does not
   prevent initial provider processing; if that cannot be tolerated, stop and
   redesign before launch.
+- Health routes are `/health` and `/ready`. Cloud Run
+  [reserves some paths ending in `z`](https://docs.cloud.google.com/run/docs/known-issues),
+  so never rename them to `/healthz` or `/readyz`.
 - The app emits allowlisted structured events only: operation, status class,
   latency bucket, revision and random correlation ID. It does not log paths,
   queries, cookies, Authorization headers, form fields, profile data, emails,
   provider responses, proposal text, raw exception dumps or user identifiers.
-  HTTPX, HTTPCore, MCP and framework loggers are restricted. Synthetic canary
+  HTTPX, HTTPCore, MCP and framework loggers are restricted. For an unhandled
+  exception, the server log keeps only its type and code location. Synthetic canary
   tests cover success, timeout and error paths.
 - Configure billing budgets and alerts but do not treat an alert or instance
   limit as a spending cap. Record allowances, current consumption, region, tax
@@ -177,5 +211,6 @@ as the production issuer. Set the Cloudflare Pages production origin as
 
 ## Related runbooks
 
+- [M6 — Google Cloud setup](m6-setup.md)
 - [M6 — isolated email pilot](m6-email-pilot.md)
 - [M7 — Google cutover and rollback](m7-google-cutover.md)

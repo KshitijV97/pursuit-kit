@@ -12,11 +12,14 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 ENVIRONMENT = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 PROJECT = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
-REGION = re.compile(r"[a-z]+-[a-z]+[0-9]")
+# Hosted data stays in India: Mumbai or Delhi. infra/variables.tf has the same rule.
+REGION = re.compile(r"asia-south[12]")
 SERVICE = re.compile(r"[a-z][a-z0-9-]{0,48}")
 SHA = re.compile(r"[0-9a-f]{40}")
 SECRET_REF = re.compile(r"[a-z][a-z0-9-]{0,62}:[0-9]{1,10}")
 IMAGE_DIGEST = re.compile(r"[A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64}")
+REPOSITORY = re.compile(r"(?P<region>[a-z]+-[a-z]+[0-9]+)-docker\.pkg\.dev/(?P<project>[a-z][a-z0-9-]{4,28}[a-z0-9])"
+                        r"/[a-z][a-z0-9-]{0,62}/[a-z0-9][a-z0-9-]{0,62}")
 REVISION = re.compile(r"[a-z][a-z0-9-]{0,62}")
 ACCOUNT = re.compile(r"[a-z][a-z0-9-]{4,28}@[a-z][a-z0-9-]{4,28}\.iam\.gserviceaccount\.com")
 ROLE = re.compile(r"[a-z_][a-z0-9_]{0,62}")
@@ -108,6 +111,16 @@ def validate_image_digest(value):
     return value
 
 
+def validate_repository(value, *, project, region):
+    """Accept only this project's Artifact Registry image path, without a tag."""
+    match = REPOSITORY.fullmatch(value or "")
+    if not match:
+        raise ReleaseError("Set --push to REGION-docker.pkg.dev/PROJECT/REPOSITORY/IMAGE without a tag.")
+    if match["project"] != project or match["region"] != region:
+        raise ReleaseError("The --push repository must be in the target --project and --region.")
+    return value
+
+
 def validate_account(value, label):
     return require(value, label, ACCOUNT, f"Set {label} to a service account email.")
 
@@ -116,7 +129,7 @@ def add_common(parser):
     parser.add_argument("--environment", required=True,
                         help="One explicit reviewed environment label")
     parser.add_argument("--project", default="", help="Google Cloud project ID")
-    parser.add_argument("--region", default="", help="Cloud Run region")
+    parser.add_argument("--region", default="", help="Indian Cloud Run region: asia-south1 or asia-south2")
     parser.add_argument("--service", default="", help="Cloud Run service name")
     parser.add_argument("--mode", choices=("email", "google"), default="",
                         help="Service mode; one service per mode")
@@ -138,7 +151,7 @@ def resolve_target(args):
         "project": lambda value: require(value, "project", PROJECT,
                                          "Set --project to a Google Cloud project ID."),
         "region": lambda value: require(value, "region", REGION,
-                                        "Set --region to a supported Cloud Run region."),
+                                        "Set --region to an Indian region: asia-south1 (Mumbai) or asia-south2 (Delhi)."),
         "service": lambda value: require(value, "service", SERVICE,
                                          "Set --service to a Cloud Run service name."),
         "mode": validate_mode,

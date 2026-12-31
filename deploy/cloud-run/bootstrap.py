@@ -1,6 +1,7 @@
 """Plan or run the one-time schema bootstrap job (dry run by default)."""
 import argparse
 import shlex
+import subprocess
 import sys
 
 from common import (ReleaseError, ROLE, SERVICE, add_common, print_plan, require, resolve_target,
@@ -13,7 +14,7 @@ def build_parser():
     parser.add_argument("--image", default="", help="Reviewed image digest containing hosted.bootstrap")
     parser.add_argument("--bootstrap-account", default="", help="Dedicated bootstrap service account")
     parser.add_argument("--runtime-role", default="", help="Least-privilege app database role")
-    parser.add_argument("--db-secret", default="", help="Pinned Secret Manager ref for DATABASE_URL")
+    parser.add_argument("--db-secret", default="", help="Pinned ref for the provisioner DATABASE_URL, never the runtime one")
     parser.add_argument("--job-name", default="", help="Isolated Cloud Run job name")
     parser.add_argument("--verify-only", action="store_true", help="Check the schema without changing it")
     return parser
@@ -67,7 +68,7 @@ def run(argv=None):
         lines = [
             "bootstrap runs once in an isolated job, never during container startup",
             f"job={job} image={image} bootstrap_account={account} runtime_role={role}",
-            f"secret reference DATABASE_URL={db_secret} (no secret value in arguments)",
+            f"secret reference DATABASE_URL={db_secret} (provisioner login; no secret value in arguments)",
             "command: " + shlex.join(deploy),
             "command: " + shlex.join(execute),
             "verify tables, runtime grants, TLS hostname and absence of pursuit_private from the Data API",
@@ -77,7 +78,7 @@ def run(argv=None):
             run_checked(deploy, apply=True)
             run_checked(execute, apply=True)
         return 0
-    except ReleaseError as exc:
+    except (ReleaseError, subprocess.CalledProcessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 

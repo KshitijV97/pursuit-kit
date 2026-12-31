@@ -24,7 +24,7 @@ READY_RETRY_DELAYS = (1.0, 2.0, 4.0)
 def wait_until_ready(http, cancelled, *, budget=None, clock=monotonic):
     """Wait for a cold workspace with one total budget across safe GET retries.
 
-    Only GET /readyz is retried. Existing servers without the route are treated
+    Only GET /ready is retried. Existing servers without the route are treated
     as unknown so older deployments keep working.
     """
     if budget is None:
@@ -38,9 +38,9 @@ def wait_until_ready(http, cancelled, *, budget=None, clock=monotonic):
         response = None
         try:
             try:
-                response = http.get("/readyz", timeout=min(remaining, READY_REQUEST_LIMIT))
+                response = http.get("/ready", timeout=min(remaining, READY_REQUEST_LIMIT))
             except TypeError:
-                response = http.get("/readyz")
+                response = http.get("/ready")
         except Exception:
             response = None
         if response is not None:

@@ -148,21 +148,23 @@ class RuntimeConfiguration(unittest.TestCase):
 
 
 class RuntimeReadiness(unittest.TestCase):
-    def test_healthz_and_readyz_json_and_cache_policy(self):
+    def test_health_and_ready_json_and_cache_policy(self):
         settings = make_settings()
         app = create_app(settings, database(settings.db_url), FakeIdentity())
         with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
-            health = client.get("/healthz")
+            health = client.get("/health")
             self.assertEqual(health.status_code, 200)
             self.assertEqual(health.json(), {"status": "alive"})
             self.assertEqual(health.headers["cache-control"], "no-store")
             self.assertNotIn("retry-after", health.headers)
             self.assertNotIn("access-control-allow-origin", health.headers)
-            ready = client.get("/readyz")
+            ready = client.get("/ready")
             self.assertEqual(ready.status_code, 200)
             self.assertEqual(ready.json(), {"status": "ready"})
             self.assertEqual(ready.headers["cache-control"], "no-store")
             self.assertNotIn("retry-after", ready.headers)
+        # Cloud Run reserves some paths ending in "z", so none of ours may.
+        self.assertEqual([route.path for route in app.routes if route.path.endswith("z")], [])
 
     def test_verify_mode_never_creates_tables_and_recovers_after_bootstrap(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -173,8 +175,8 @@ class RuntimeReadiness(unittest.TestCase):
             now = [100.0]
             app.state.readiness._clock = lambda: now[0]
             with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
-                self.assertEqual(client.get("/healthz").status_code, 200)
-                unavailable = client.get("/readyz")
+                self.assertEqual(client.get("/health").status_code, 200)
+                unavailable = client.get("/ready")
                 self.assertEqual(unavailable.status_code, 503)
                 self.assertEqual(unavailable.json(), {"status": "unavailable"})
                 self.assertEqual(unavailable.headers["retry-after"], "5")
@@ -196,9 +198,9 @@ class RuntimeReadiness(unittest.TestCase):
                     self.assertEqual(bootstrap.main([]), 0)
                 self.assertIn("Schema ready.", output.getvalue())
                 # Failure backoff still answers from the short cache.
-                self.assertEqual(client.get("/readyz").status_code, 503)
+                self.assertEqual(client.get("/ready").status_code, 503)
                 now[0] = 102.0
-                recovered = client.get("/readyz")
+                recovered = client.get("/ready")
                 self.assertEqual(recovered.status_code, 200)
                 self.assertEqual(recovered.json(), {"status": "ready"})
 
@@ -278,7 +280,7 @@ class RuntimeReadiness(unittest.TestCase):
             self.assertEqual(boom[0]["status_class"], "5xx")
             self.assertTrue(any(item["status_class"] == "2xx" for item in payloads))
 
-    def test_readyz_cors_is_exact_and_host_is_trusted(self):
+    def test_ready_cors_is_exact_and_host_is_trusted(self):
         guide = "https://guide.example.test"
         settings = make_settings(guide_origin=guide)
         app = create_app(settings, database(settings.db_url), FakeIdentity())
@@ -287,7 +289,7 @@ class RuntimeReadiness(unittest.TestCase):
                                      ("https://other.example.test", None),
                                      ("https://guide.example.test.evil", None)):
                 headers = {"Origin": origin} if origin else {}
-                response = client.get("/readyz", headers=headers)
+                response = client.get("/ready", headers=headers)
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("Origin", response.headers.get("vary", ""))
                 self.assertEqual(response.headers.get("access-control-allow-origin"), expected)
@@ -296,9 +298,9 @@ class RuntimeReadiness(unittest.TestCase):
                 self.assertNotIn("access-control-allow-credentials", response.headers)
                 if expected:
                     self.assertEqual(response.headers["access-control-allow-origin"], guide)
-            health = client.get("/healthz", headers={"Origin": guide})
+            health = client.get("/health", headers={"Origin": guide})
             self.assertNotIn("access-control-allow-origin", health.headers)
-            preflight = client.options("/readyz", headers={
+            preflight = client.options("/ready", headers={
                 "Origin": guide, "Access-Control-Request-Method": "GET"})
             self.assertIn(preflight.status_code, (404, 405))
             self.assertNotIn("access-control-allow-origin", preflight.headers)
@@ -307,8 +309,8 @@ class RuntimeReadiness(unittest.TestCase):
             self.assertNotIn("access-control-allow-origin", mcp.headers)
         for base in ("http://evil.example.test", "http://guide.example.test"):
             untrusted = TestClient(app, base_url=base)
-            self.assertEqual(untrusted.get("/healthz").status_code, 400)
-            self.assertEqual(untrusted.get("/readyz").status_code, 400)
+            self.assertEqual(untrusted.get("/health").status_code, 400)
+            self.assertEqual(untrusted.get("/ready").status_code, 400)
 
     def test_request_events_exclude_path_query_and_canary(self):
         settings = make_settings()
@@ -403,7 +405,7 @@ class RuntimeReadiness(unittest.TestCase):
             self.assertEqual(sign_in.status_code, 400)
             self.assertNotIn("evil.example.test", sign_in.text)
             untrusted = TestClient(app, base_url="https://evil.example.test")
-            self.assertEqual(untrusted.get("/healthz", headers={
+            self.assertEqual(untrusted.get("/health", headers={
                 "X-Forwarded-Host": "pursuit.example.test", "X-Forwarded-Proto": "https"}).status_code, 400)
 
     def test_engine_disposed_only_when_application_owns_it(self):
@@ -415,7 +417,7 @@ class RuntimeReadiness(unittest.TestCase):
             self.assertIsNotNone(engine)
             with patch.object(engine, "dispose", wraps=engine.dispose) as dispose:
                 with TestClient(app, base_url=ORIGIN) as client:
-                    self.assertEqual(client.get("/readyz").status_code, 200)
+                    self.assertEqual(client.get("/ready").status_code, 200)
                 self.assertEqual(dispose.call_count, 1)
             sessions = database(url)
             supplied_engine = sessions.kw["bind"]
@@ -423,7 +425,7 @@ class RuntimeReadiness(unittest.TestCase):
             self.assertIsNone(app2.state.engine)
             with patch.object(supplied_engine, "dispose", wraps=supplied_engine.dispose) as dispose:
                 with TestClient(app2, base_url=ORIGIN) as client:
-                    self.assertEqual(client.get("/readyz").status_code, 200)
+                    self.assertEqual(client.get("/ready").status_code, 200)
                 self.assertEqual(dispose.call_count, 0)
             supplied_engine.dispose()
 
@@ -479,8 +481,8 @@ class PostgresRuntime(unittest.TestCase):
         now = [100.0]
         app.state.readiness._clock = lambda: now[0]
         with TestClient(app, base_url=ORIGIN, follow_redirects=False) as client:
-            self.assertEqual(client.get("/healthz").status_code, 200)
-            self.assertEqual(client.get("/readyz").status_code, 503)
+            self.assertEqual(client.get("/health").status_code, 200)
+            self.assertEqual(client.get("/ready").status_code, 503)
             self.assertEqual(client.get("/mcp").status_code, 503)
             with self.admin.connect() as conn:
                 self.assertIsNone(conn.scalar(text("SELECT to_regnamespace('pursuit_private')")))
@@ -491,7 +493,7 @@ class PostgresRuntime(unittest.TestCase):
             self.assertIn("Schema ready.", output.getvalue())
 
             now[0] = 102.0
-            self.assertEqual(client.get("/readyz").status_code, 200)
+            self.assertEqual(client.get("/ready").status_code, 200)
 
         with self.runtime.connect() as conn:
             self.assertFalse(conn.scalar(text(

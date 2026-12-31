@@ -23,6 +23,11 @@ issuer-bound lookup and revocation on both backends as a separate change.
 
 ## Prepare (before any user disruption)
 
+- [ ] Check the existing Google Supabase project's region. Hosted data
+      [must stay in India](README.md#where-data-lives). If it is not **South Asia
+      (Mumbai)**, stop. Supabase cannot change a project's region, so the data and
+      sign-ins must first move to a new Mumbai project. This runbook assumes the
+      same project is kept and does not cover that move.
 - [ ] Test the Google build with synthetic data in an isolated test environment.
       Verify Google login rules, dynamic loopback DCR, consent, exports and Mac
       harness compatibility. No staging process may point at production.
@@ -109,7 +114,7 @@ apply:
 
 ```sh
 python deploy/cloud-run/rollback.py --environment google-production \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-public \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-public \
   --mode google --sha "$SHA" --expected-origin "$G" \
   --previous-revision PREVIOUS_REVISION
 ```

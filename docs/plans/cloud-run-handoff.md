@@ -1,9 +1,10 @@
 # Claude Code handoff: Track B Cloud Run migration
 
-Continue from the local M0–M5 implementation on `feat/cloud-run-onboarding`.
+M0–M5 are merged to `main` in [PR #69](https://github.com/KshitijV97/pursuit-kit/pull/69).
 The owner chose **Track B**: static Cloudflare Pages guide plus Cloud Run for
-API/auth/MCP, removing Render from the user path. Nothing has been provisioned,
-pushed, merged or deployed.
+API/auth/MCP, removing Render from the user path. Nothing has been provisioned
+or deployed. M6 is next and starts with the
+[Google Cloud setup](../../deploy/cloud-run/m6-setup.md).
 
 ## Read first
 
@@ -21,28 +22,10 @@ clipboard, Keychain or credentials. Never ask for or print secret values in chat
 Do not provision, deploy, send email, spend money, push or merge without explicit
 owner approval for that action.
 
-## Git state at handoff
-
-- Branch: `feat/cloud-run-onboarding`, based on `main` at `dc3a966`.
-- Local commits before this handoff note:
-  - `8a2ae05` baseline onboarding tests and sanitized timing script (M0)
-  - `4fe912a` readiness probes and explicit schema bootstrap (M1)
-  - `503789b` smoke-tested runtime container (M2)
-  - `9b0482c` static connection guide and readiness checks (M3)
-  - `fbb790a` inline connect login and first email profile setup (M4a/M4b)
-  - `0748811` dry-run Cloud Run tooling, privacy logs and CI checks (M5)
-  - `4627303` remaining migration test coverage
-- **Not pushed and not merged to `main`.** If Claude Code runs in a different
-  checkout or machine, the owner must first push the branch or provide this
-  checkout.
-- Latest verification on this tree: full suite 230 tests passed with an
-  ephemeral PostgreSQL container (`POSTGRES_TEST_URL`), unit 105 passed, Ruff
-  clean, docs links clean, acceptance sanity 10 passed, container smoke passed.
-
-## What is already complete locally
+## What is already complete
 
 - M0 baseline/contracts and `scripts/measure_onboarding.py`.
-- M1 `/healthz`, `/readyz`, readiness gate, config validation, explicit
+- M1 `/health`, `/ready`, readiness gate, config validation, explicit
   `hosted/bootstrap.py`, pool bounds and Postgres runtime-role proof.
 - M2 pinned `Dockerfile`, allowlisted `.dockerignore`, `scripts/smoke_container.py`.
 - M3 static `guide/` source, `scripts/build_guide.py`, `scripts/check_guide.py`,
@@ -59,8 +42,8 @@ owner approval for that action.
 Do not redo M0–M5 or weaken their tests. Read the progress log for evidence and
 known caveats: the local Docker Hub base pull stalled during one rebuild, so an
 identical pinned digest from `public.ecr.aws/docker/library/python` was used
-locally while `Dockerfile` keeps the official Docker Hub digest pin; CI has not
-yet run on a pull request; no live checks have run.
+locally while `Dockerfile` keeps the official Docker Hub digest pin; no live
+checks have run.
 
 ## Next work: M6 Track B pilot
 
@@ -68,8 +51,8 @@ Before running any `--apply` command, stop and get operator confirmation for the
 M6 gate. Claude Code may prepare local files and dry runs, but the following are
 human/operator inputs:
 
-- Billing approval and budget alert setup, chosen Google Cloud project and region,
-  tax/data-residency decision, Cloudflare Pages account/domain origin `P`, and
+- Billing approval and budget alert setup, chosen Google Cloud project in Mumbai,
+  tax decision, Cloudflare Pages account/domain origin `P`, and
   confirmation of free-allowance/current-usage numbers with sources and dates.
 - An available Supabase Free project slot for the **separate** email project,
   project URL/ref, database roles (provisioner vs least-privilege runtime), and
@@ -82,15 +65,14 @@ human/operator inputs:
 
 Recommended continuation:
 
-1. Optional but useful: review `git diff origin/main...HEAD` against the plan
-   (session 05 review: issuer isolation, logs, costs, fallback, rollback) and
-   report any gaps before M6. Fix regressions locally and rerun checks.
+1. Read the [pre-M6 review](cloud-run-progress.md#pre-m6-review) for the gaps
+   already found and fixed.
 2. Ask the owner for the M6 operator gate values/approvals above. Update
    `docs/plans/cloud-run-progress.md` as each stage moves from implemented
    locally to verified in staging to live; never infer live results from mocks.
 3. Follow `deploy/cloud-run/m6-email-pilot.md` in order:
-   - Reserve stable `E` with a private, secret-free placeholder service; record
-     the exact reviewed origin. Reserve Pages origin `P`.
+   - Finish the [Google Cloud setup](../../deploy/cloud-run/m6-setup.md) and
+     record `E` from its output. Reserve Pages origin `P`.
    - Configure the isolated Supabase email project, SMTP, MFA/TOTP, confirmed
      email and URL/redirect settings. Keep signups off until the gate opens.
    - Build the guide with only verified destinations, run `check_guide.py`, and
@@ -118,7 +100,7 @@ arguments, env YAML, shell history or Git; only pinned references such as
 ```sh
 SHA="$(git rev-parse HEAD)"
 python deploy/cloud-run/preflight.py --environment email-staging \
-  --project YOUR-PROJECT --region YOUR-REGION --service pursuit-kit-email \
+  --project YOUR-PROJECT --region asia-south1 --service pursuit-kit-email \
   --mode email --sha "$SHA" --expected-origin "$E" \
   --nonsecret-env /secure/reviewed-email-env.yaml --image "$IMAGE_DIGEST"
 ```

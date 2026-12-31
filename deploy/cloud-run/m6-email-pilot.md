@@ -8,7 +8,8 @@ Status: operator runbook. Nothing here has been executed. Do not run any
 - [ ] Chosen track (A or B), billing exposure, Cloud/Cloudflare/Supabase free
       allowances, current consumption, region, tax and overage behavior recorded
       with source links and dates.
-- [ ] Isolated Google Cloud project and region chosen. Confirm no shared quota
+- [ ] Isolated Google Cloud project created, with everything in Mumbai
+      ([where data lives](README.md#where-data-lives)). Confirm no shared quota
       surprises and Artifact Registry retention/budget notifications configured.
 - [ ] Supabase free-project slot available for the **new, separate** email
       project. Never reuse a private or Google project to fit a quota. If no slot
@@ -22,22 +23,23 @@ Status: operator runbook. Nothing here has been executed. Do not run any
 
 ## 1. Prepare the isolated email project and Pages guide
 
-1. Deploy a private, secret-free placeholder Cloud Run service to reserve the
-   stable URL `E`; record the exact `https://...run.app` origin from
-   `gcloud run services describe`. Do not use a tagged revision URL.
-2. Create the separate Supabase email project. Record region and project ref.
+1. Finish the [Google Cloud setup](m6-setup.md). Record `email_origin` from
+   `tofu output` as `E`. Do not use a tagged revision URL.
+2. Create the separate Supabase email project in **South Asia (Mumbai)**,
+   `ap-south-1`. Record its project ref.
    Use an **ES256 or RS256** signing key. Turn off anonymous sign-in, manual
    identity linking and Supabase's own OAuth server. Keep signups **off** during
    setup.
-3. Create a dedicated provisioning database role (DDL) and a less-privileged
-   runtime login. Keep `pursuit_private` out of the exposed Data API schemas.
+3. Create the two database logins from the
+   [setup guide](m6-setup.md#3-create-the-database-logins): one that creates
+   tables and a less-privileged one for the app. Keep `pursuit_private` out of the exposed Data API schemas.
    Do not run `private-signup.sql` and do not remove a private project's
    registration trigger; this new project should have no such trigger. If one
    exists, run `hosted/open-signup.sql` as administrator before opening signup.
 4. Use the Supabase **Session pooler** connection string with verified TLS.
    Confirm the CA file inside the image is the expected one. Keep database
    credentials out of arguments and logs.
-5. Configure custom SMTP inside Supabase: verified sender, SPF/DKIM, low initial
+5. Configure custom SMTP inside Supabase: provider with an Indian region, verified sender, SPF/DKIM, low initial
    limits, and **link rewriting disabled** so the Mac harness can parse callback
    URLs. Enable password recovery only after testing the exact callback and
    revocation path.
@@ -46,8 +48,8 @@ Status: operator runbook. Nothing here has been executed. Do not run any
    `PURSUIT_PUBLIC_SIGNUP=true`, optional `INLINE_CONNECT_LOGIN` after testing,
    callback settings and `PUBLIC_SUPPORT_EMAIL`. Keep it outside Git.
 7. Create Secret Manager secrets with pinned numeric versions for
-   `DATABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `HOSTED_COOKIE_KEY`. Record the
-   versions. Use the same cookie key across revisions of this deployment.
+   `DATABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `HOSTED_COOKIE_KEY`, plus the
+   separate provisioner login. Record the versions. Use the same cookie key across revisions of this deployment.
 8. Build the guide with only verified destinations:
 
    ```sh
@@ -66,8 +68,8 @@ Status: operator runbook. Nothing here has been executed. Do not run any
 1. Run `preflight.py` dry run with the full target and reviewed env file.
    Confirm Git SHA, origin, mode, image digest, secret refs and tool versions.
 2. Build locally with `build.py` (`--platform linux/amd64`), run
-   `scripts/smoke_container.py --image ...`, push the reviewed digest to
-   Artifact Registry and record the digest. Retain the previous working digest.
+   `scripts/smoke_container.py --image ...`, then rerun `build.py` with `--push`
+   and record the registry digest it prints. The local image ID cannot be deployed. Retain the previous working digest.
 3. Run `bootstrap.py` dry run, then once with approval in the isolated job:
    `python -m hosted.bootstrap --runtime-role ...` using the provisioner
    identity. Never run bootstrap during container initialization. Verify tables,
@@ -75,15 +77,21 @@ Status: operator runbook. Nothing here has been executed. Do not run any
    Supabase Data API. Confirm the runtime role cannot create or alter tables.
 4. Run `release.py` dry run with `--phase initial`; then apply with approval.
    The initial service is private (`--no-allow-unauthenticated`). Confirm
-   `GET /healthz` and `GET /readyz` via the approved infrastructure path, then
-   open public invocation only with explicit approval and verify the public
+   `E` is listed for the service. Run the full `smoke.py` while it is private:
+
+   ```sh
+   export IDENTITY_TOKEN="$(gcloud auth print-identity-token)"
+   python deploy/cloud-run/smoke.py ... --identity-token-env IDENTITY_TOKEN --apply
+   ```
+
+   Then open public invocation only with explicit approval and verify the public
    endpoint independently.
-5. Run `smoke.py` with `--guide-origin P` against `E`: health and readiness JSON
+5. Run `smoke.py` again without the identity token, with `--guide-origin P`, against `E`: health and readiness JSON
    and `no-store`, authorization-server and both protected-resource discovery
    documents matching `E`, unauthenticated MCP POST returning the application
    401 challenge (not a Cloud Run IAM page), bad bearer token returning the
    challenge, and Pages origin CORS only for exact `P`.
-6. Inspect Cloud Run request logging/sink exclusions and scan synthetic logs
+6. Confirm the request log exclusion works, check other sinks, and scan synthetic logs
    for canaries before any real account. Confirm no paths, queries, codes,
    cookies, tokens or profile data leak. Verify budget alerts and billing view.
 

@@ -84,7 +84,7 @@ def wait_ready(base, timeout=45):
     last = "no response"
     while time.monotonic() < deadline:
         try:
-            status, headers, body = get(base + "/readyz", timeout=2)
+            status, headers, body = get(base + "/ready", timeout=2)
             last = str(status)
             if status == 200 and json.loads(body) == {"status": "ready"}:
                 return
@@ -95,12 +95,12 @@ def wait_ready(base, timeout=45):
 
 
 def http_checks(base):
-    status, headers, body = get(base + "/healthz")
-    check(status == 200 and json.loads(body) == {"status": "alive"}, "healthz")
-    check(headers.get("cache-control") == "no-store", "healthz cache policy")
-    status, headers, body = get(base + "/readyz")
-    check(status == 200 and json.loads(body) == {"status": "ready"}, "readyz")
-    check(headers.get("cache-control") == "no-store", "readyz cache policy")
+    status, headers, body = get(base + "/health")
+    check(status == 200 and json.loads(body) == {"status": "alive"}, "health")
+    check(headers.get("cache-control") == "no-store", "health cache policy")
+    status, headers, body = get(base + "/ready")
+    check(status == 200 and json.loads(body) == {"status": "ready"}, "ready")
+    check(headers.get("cache-control") == "no-store", "ready cache policy")
 
     status, headers, body = get(base + "/sign-in")
     check(status == 200 and b"Continue with Google" in body, "sign-in page")
